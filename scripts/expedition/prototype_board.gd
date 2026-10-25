@@ -33,7 +33,7 @@ func setup(owner_arena: Node2D) -> void:
 		pivot.scale = Vector2.ONE*SCALE
 		add_child(pivot)
 		var sprite = Sprite2D.new()
-		sprite.texture = Art.texture("res://assets/test_pack/scenes/paddle.png")
+		sprite.texture = Art.texture("res://assets/common/scenes/paddle.png")
 		sprite.position = Vector2(19.4 if side == 0 else -19.6, 7.3)
 		sprite.rotation = 4.70901
 		sprite.scale = Vector2(1,1 if side == 0 else -1)
