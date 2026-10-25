@@ -1,0 +1,178 @@
+extends CharacterBody2D
+## Swept wall/enemy motion plus substepped circles against original rotating paddles.
+const Art = preload("res://scripts/expedition/native_art.gd")
+var arena: Node2D
+var radius = 12.0
+var gravity = 640.0
+var launch_cd = 0.0
+var trail: Array[Vector2] = []
+var actors: Array[AnimatedSprite2D] = []
+var actor_ids: Array = []
+var skill_animations: Dictionary = {}
+var min_observed_x = INF
+var max_observed_x = -INF
+var dash_cd = 0.0
+var dash_time = 0.0
+var freeze_time = 0.0
+var frozen_velocity = Vector2.ZERO
+var hurt_time = 0.0
+
+func _ready() -> void:
+	collision_layer = 4
+	collision_mask = 3
+	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
+	var collider = CollisionShape2D.new()
+	var circle = CircleShape2D.new()
+	circle.radius = radius
+	collider.shape = circle
+	add_child(collider)
+	z_index = 6
+
+func set_party(party: Array, leader: String) -> void:
+	for sprite in actors:
+		sprite.queue_free()
+	actors.clear()
+	actor_ids = [leader]
+	for id in party:
+		if id != leader:
+			actor_ids.append(id)
+	for id in actor_ids:
+		var sprite = Art.actor(id, 2.7 if id == leader else 2.2)
+		add_child(sprite)
+		actors.append(sprite)
+	trail.clear()
+	skill_animations.clear()
+
+func play_skill(id: String) -> void:
+	skill_animations[id] = 0.65
+	var index = actor_ids.find(id)
+	if index >= 0 and actors[index].sprite_frames.has_animation("skill_ready"):
+		actors[index].play("skill_ready")
+
+func reset_at_gate() -> void:
+	position = Vector2(280, 450)
+	velocity = Vector2(120, -720)
+	launch_cd = 0.3
+	dash_cd = 0.0
+	dash_time = 0.0
+	freeze_time = 0.0
+	trail.clear()
+
+func hold_for_skill(duration: float) -> void:
+	if freeze_time <= 0.0:
+		frozen_velocity = velocity
+	freeze_time = maxf(freeze_time, duration)
+	velocity = Vector2.ZERO
+	dash_time = 0.0
+	for i in actors.size():
+		if actor_ids[i] != "dimension_witch": actors[i].pause()
+	skill_animations["dimension_witch"] = duration
+
+func dash(target: Vector2) -> bool:
+	if dash_cd > 0.0 or freeze_time > 0.0 or position.distance_to(target) < 1.0:
+		return false
+	dash_cd = 1.5
+	dash_time = 0.18
+	velocity = position.direction_to(target)*980.0
+	return true
+
+func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
+	launch_cd = maxf(0.0, launch_cd-delta)
+	dash_cd = maxf(0.0, dash_cd-delta)
+	dash_time = maxf(0.0, dash_time-delta)
+	hurt_time = maxf(0.0, hurt_time-delta)
+	for actor in actors:
+		actor.modulate = Color(1.0,0.45,0.45) if hurt_time > 0.0 else Color.WHITE
+	collision_mask = 1 if piercing else 3
+	if freeze_time > 0.0:
+		arena.board.advance(delta,left,right)
+		freeze_time = maxf(0.0,freeze_time-delta)
+		for id in skill_animations:
+			skill_animations[id] = maxf(0.0,float(skill_animations[id])-delta)
+		if freeze_time <= 0.0:
+			velocity = frozen_velocity
+			for actor in actors: actor.play()
+		queue_redraw()
+		return 0.0
+	if dash_time <= 0.0 and arena.float_time <= 0.0:
+		velocity.y += gravity*delta
+	velocity = velocity.limit_length(1000.0)
+	var travelled = 0.0
+	# Bound both ball travel and the fastest rotating paddle tip to < radius/3.
+	var steps = maxi(1, ceili(maxf(velocity.length(), 1500.0)*delta/3.0))
+	for step in steps:
+		var old = position
+		arena.board.advance(delta/float(steps),left,right)
+		resolve_paddles(left,right)
+		var remaining = velocity * delta / float(steps)
+		for bounce in 4:
+			var collision = move_and_collide(remaining)
+			if collision == null:
+				break
+			var collider = collision.get_collider()
+			if collider.has_method("hit") and not collider.dead:
+				arena.natural_contact(collider)
+			velocity = velocity.bounce(collision.get_normal()) * (1.0 if arena.float_time > 0.0 else 0.98)
+			if absf(velocity.x) < 45.0:
+				velocity.x += 65.0 if position.x < 280 else -65.0
+			remaining = collision.get_remainder().bounce(collision.get_normal())
+			if remaining.length() < 0.05:
+				break
+		resolve_paddles(left,right)
+		if piercing:
+			arena.piercing_contacts(old, position)
+		travelled += old.distance_to(position)
+		min_observed_x = minf(min_observed_x, position.x)
+		max_observed_x = maxf(max_observed_x, position.x)
+		if position.y > 615:
+			arena.fall_rescue()
+			reset_at_gate()
+			return 0.0
+	trail.push_front(position)
+	if trail.size() > 240:
+		trail.resize(240)
+	for i in actors.size():
+		var offset = Vector2.ZERO
+		if i > 0 and trail.size() > i*7:
+			offset = trail[i*7] - position
+		actors[i].position = offset
+		actors[i].z_index = -i
+		var id: String = actor_ids[i]
+		var animation = "walk_back" if velocity.y < -30 else "walk_front"
+		if float(skill_animations.get(id, 0.0)) > 0.0 and actors[i].sprite_frames.has_animation("skill_ready"):
+			animation = "skill_ready"
+			skill_animations[id] = maxf(0.0, float(skill_animations[id])-delta)
+		if actors[i].animation != animation:
+			actors[i].play(animation)
+	queue_redraw()
+	return travelled
+
+func resolve_paddles(left: bool, right: bool) -> void:
+	for side in 2:
+		var hit: Dictionary = arena.board.contact(position,radius,side)
+		if hit.is_empty(): continue
+		position = hit.point
+		var incoming = velocity.dot(hit.normal) < 0.0
+		if launch_cd <= 0.0 and hit.normal.y < -0.2 and (left if side == 0 else right) and (incoming or velocity.y > -30):
+			launch(side)
+		elif incoming:
+			velocity = velocity.bounce(hit.normal)*(1.0 if arena.float_time > 0.0 else 0.65)
+
+func launch(side: int) -> void:
+	launch_cd = 0.28
+	var aim_x = (position.x - 280.0) * -0.68
+	velocity = Vector2(aim_x + (75.0 if side == 0 else -75.0), -780.0)
+	arena.paddle_launched(velocity.normalized())
+
+func _draw() -> void:
+	if arena == null:
+		return
+	var color = Color("8eeed1") if arena.pierce_time <= 0.0 else Color("c5a2ff")
+	draw_arc(Vector2.ZERO, radius+3, 0, TAU, 24, Color(color, 0.7), 2)
+	if arena.invulnerable > 0.0:
+		draw_arc(Vector2.ZERO, radius+7, 0, TAU, 24, Color(0.7, 0.9, 1, 0.4), 2)
+	if dash_time > 0.0:
+		for i in 4:
+			draw_line(-velocity.normalized()*(18+i*9),-velocity.normalized()*(28+i*9),Color(0.7,0.95,1,0.75-i*0.15),3)
+	if arena.float_time > 0.0:
+		draw_arc(Vector2.ZERO,radius+9,0,TAU,20,Color(0.45,1.0,0.65,0.7),2)
