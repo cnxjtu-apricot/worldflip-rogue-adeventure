@@ -16,6 +16,7 @@ var dash_time = 0.0
 var freeze_time = 0.0
 var frozen_velocity = Vector2.ZERO
 var hurt_time = 0.0
+var dash_owns_velocity = false
 
 func _ready() -> void:
 	collision_layer = 4
@@ -51,10 +52,11 @@ func play_skill(id: String) -> void:
 
 func reset_at_gate() -> void:
 	position = Vector2(280, 450)
-	velocity = Vector2(120, -720)
+	velocity = Vector2(100, -650)
 	launch_cd = 0.3
 	dash_cd = 0.0
 	dash_time = 0.0
+	dash_owns_velocity = false
 	freeze_time = 0.0
 	trail.clear()
 
@@ -64,6 +66,7 @@ func hold_for_skill(duration: float) -> void:
 	freeze_time = maxf(freeze_time, duration)
 	velocity = Vector2.ZERO
 	dash_time = 0.0
+	dash_owns_velocity = false
 	for i in actors.size():
 		if actor_ids[i] != "dimension_witch": actors[i].pause()
 	skill_animations["dimension_witch"] = duration
@@ -71,15 +74,21 @@ func hold_for_skill(duration: float) -> void:
 func dash(target: Vector2) -> bool:
 	if dash_cd > 0.0 or freeze_time > 0.0 or position.distance_to(target) < 1.0:
 		return false
-	dash_cd = 1.5
-	dash_time = 0.18
-	velocity = position.direction_to(target)*980.0
+	dash_cd = arena.run.facilities.dash_cooldown
+	dash_time = 0.12
+	dash_owns_velocity = true
+	velocity = position.direction_to(target)*840.0
 	return true
 
 func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 	launch_cd = maxf(0.0, launch_cd-delta)
 	dash_cd = maxf(0.0, dash_cd-delta)
+	var was_dashing = dash_time > 0.0
 	dash_time = maxf(0.0, dash_time-delta)
+	if was_dashing and dash_time <= 0.0:
+		if dash_owns_velocity: velocity = velocity.limit_length(780.0)
+		dash_owns_velocity = false
+		if arena.run.level("dash_float") > 0: arena.float_time = maxf(arena.float_time, 0.45)
 	hurt_time = maxf(0.0, hurt_time-delta)
 	for actor in actors:
 		actor.modulate = Color(1.0,0.45,0.45) if hurt_time > 0.0 else Color.WHITE
@@ -94,7 +103,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 			for actor in actors: actor.play()
 		queue_redraw()
 		return 0.0
-	if dash_time <= 0.0 and arena.float_time <= 0.0:
+	if arena.float_time <= 0.0:
 		velocity.y += gravity*delta
 	velocity = velocity.limit_length(1000.0)
 	var travelled = 0.0
@@ -113,6 +122,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 			if collider.has_method("hit") and not collider.dead:
 				arena.natural_contact(collider)
 			velocity = velocity.bounce(collision.get_normal()) * (1.0 if arena.float_time > 0.0 else 0.98)
+			dash_owns_velocity = false
 			if absf(velocity.x) < 45.0:
 				velocity.x += 65.0 if position.x < 280 else -65.0
 			remaining = collision.get_remainder().bounce(collision.get_normal())
@@ -153,15 +163,23 @@ func resolve_paddles(left: bool, right: bool) -> void:
 		if hit.is_empty(): continue
 		position = hit.point
 		var incoming = velocity.dot(hit.normal) < 0.0
-		if launch_cd <= 0.0 and hit.normal.y < -0.2 and (left if side == 0 else right) and (incoming or velocity.y > -30):
+		if launch_cd <= 0.0 and arena.board.can_launch(side) and (incoming or velocity.y > -30):
+			arena.board.consume_stroke(side)
 			launch(side)
 		elif incoming:
-			velocity = velocity.bounce(hit.normal)*(1.0 if arena.float_time > 0.0 else 0.65)
+			# Passive contact absorbs energy even while floating. A held flipper
+			# catches softly; tangential motion remains for controlled positioning.
+			var normal_speed = velocity.dot(hit.normal)
+			var tangent: Vector2 = velocity-hit.normal*normal_speed
+			var held = left if side == 0 else right
+			velocity = tangent*0.88 - hit.normal*normal_speed*(0.08 if held else 0.30)
+			dash_owns_velocity = false
 
 func launch(side: int) -> void:
 	launch_cd = 0.28
+	dash_owns_velocity = false
 	var aim_x = (position.x - 280.0) * -0.68
-	velocity = Vector2(aim_x + (75.0 if side == 0 else -75.0), -780.0)
+	velocity = Vector2(aim_x + (75.0 if side == 0 else -75.0), -700.0)*float(arena.run.facilities.force)
 	arena.paddle_launched(velocity.normalized())
 
 func _draw() -> void:
@@ -176,3 +194,5 @@ func _draw() -> void:
 			draw_line(-velocity.normalized()*(18+i*9),-velocity.normalized()*(28+i*9),Color(0.7,0.95,1,0.75-i*0.15),3)
 	if arena.float_time > 0.0:
 		draw_arc(Vector2.ZERO,radius+9,0,TAU,20,Color(0.45,1.0,0.65,0.7),2)
+	if arena.run.shield_total() > 0.0:
+		draw_arc(Vector2.ZERO,radius+12,0,TAU,32,Color(0.5,0.85,1.0,0.65),2)

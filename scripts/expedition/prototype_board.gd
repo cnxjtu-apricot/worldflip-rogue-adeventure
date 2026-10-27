@@ -10,12 +10,16 @@ const RIGHT = [Vector2(4,1),Vector2(9,1),Vector2(50,19),Vector2(50,21),Vector2(4
 var angles = [0.0, 0.0]
 var arena: Node2D
 var sprites: Array[Sprite2D] = []
+var held_last = [false, false]
+var swing_left = [0.0, 0.0]
+var length_factor = 0.9
 
 static func map_point(point: Vector2) -> Vector2:
 	return OFFSET + point*SCALE
 
 func setup(owner_arena: Node2D) -> void:
 	arena = owner_arena
+	length_factor = arena.run.facilities.length
 	var wall = StaticBody2D.new()
 	wall.collision_layer = 1
 	wall.collision_mask = 0
@@ -30,7 +34,7 @@ func setup(owner_arena: Node2D) -> void:
 	for side in 2:
 		var pivot = Node2D.new()
 		pivot.position = map_point(PIVOTS[side])
-		pivot.scale = Vector2.ONE*SCALE
+		pivot.scale = Vector2(length_factor, 1.0)*SCALE
 		add_child(pivot)
 		var sprite = Sprite2D.new()
 		sprite.texture = Art.texture("res://assets/common/scenes/paddle.png")
@@ -46,6 +50,11 @@ func setup(owner_arena: Node2D) -> void:
 func advance(delta: float, left: bool, right: bool) -> void:
 	for side in 2:
 		var held = left if side == 0 else right
+		# A held button never creates another stroke. Only a new press can fire.
+		if held and not held_last[side]: swing_left[side] = 0.085
+		else: swing_left[side] = maxf(0.0, swing_left[side]-delta)
+		if not held: swing_left[side] = 0.0
+		held_last[side] = held
 		var target = (-0.698132 if side == 0 else 0.698132) if held else 0.0
 		angles[side] = move_toward(angles[side], target, delta*0.698132/0.05)
 		sprites[side].get_parent().rotation = angles[side]
@@ -57,6 +66,7 @@ func paddle_polygon(side: int) -> PackedVector2Array:
 	var polygon = PackedVector2Array()
 	for p in LEFT if side == 0 else RIGHT:
 		var point = p+Vector2(-6.6,-4.7) if side == 0 else Vector2(6.4-p.x,p.y-4.7)
+		point.x *= length_factor
 		polygon.append(map_point(PIVOTS[side]+point.rotated(angles[side])))
 	return polygon
 
@@ -76,4 +86,10 @@ func contact(center: Vector2, radius: float, side: int) -> Dictionary:
 	var normal = (closest-center if inside else center-closest).normalized()
 	if normal.is_zero_approx(): normal = Vector2.UP
 	return {"normal":normal,"point":closest+normal*(radius+0.15)}
+
+func can_launch(side: int) -> bool:
+	return swing_left[side] > 0.0
+
+func consume_stroke(side: int) -> void:
+	swing_left[side] = 0.0
 
