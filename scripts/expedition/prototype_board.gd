@@ -12,7 +12,7 @@ var arena: Node2D
 var sprites: Array[Sprite2D] = []
 var held_last = [false, false]
 var swing_left = [0.0, 0.0]
-var length_factor = 0.9
+var length_factor = 0.95
 
 static func map_point(point: Vector2) -> Vector2:
 	return OFFSET + point*SCALE
