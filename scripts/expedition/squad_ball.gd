@@ -60,7 +60,7 @@ func reset_at_gate() -> void:
 	freeze_time = 0.0
 	trail.clear()
 
-func hold_for_skill(duration: float) -> void:
+func hold_for_skill(duration: float, owner: String = "dimension_witch") -> void:
 	if freeze_time <= 0.0:
 		frozen_velocity = velocity
 	freeze_time = maxf(freeze_time, duration)
@@ -68,8 +68,8 @@ func hold_for_skill(duration: float) -> void:
 	dash_time = 0.0
 	dash_owns_velocity = false
 	for i in actors.size():
-		if actor_ids[i] != "dimension_witch": actors[i].pause()
-	skill_animations["dimension_witch"] = duration
+		if actor_ids[i] != owner: actors[i].pause()
+	skill_animations[owner] = duration
 
 func dash(target: Vector2) -> bool:
 	if dash_cd > 0.0 or freeze_time > 0.0 or position.distance_to(target) < 1.0:
@@ -121,6 +121,11 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 			var collider = collision.get_collider()
 			if collider.has_method("hit") and not collider.dead:
 				arena.natural_contact(collider)
+				if freeze_time > 0.0:
+					frozen_velocity = frozen_velocity.bounce(collision.get_normal())
+					velocity = Vector2.ZERO
+					queue_redraw()
+					return travelled+old.distance_to(position)
 			velocity = velocity.bounce(collision.get_normal()) * (1.0 if arena.float_time > 0.0 else 0.98)
 			dash_owns_velocity = false
 			if absf(velocity.x) < 45.0:
@@ -131,6 +136,9 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		resolve_paddles(left,right)
 		if piercing:
 			arena.piercing_contacts(old, position)
+			if freeze_time > 0.0:
+				queue_redraw()
+				return travelled+old.distance_to(position)
 		travelled += old.distance_to(position)
 		min_observed_x = minf(min_observed_x, position.x)
 		max_observed_x = maxf(max_observed_x, position.x)
