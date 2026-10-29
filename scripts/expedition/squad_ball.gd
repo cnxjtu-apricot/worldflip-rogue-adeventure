@@ -9,6 +9,8 @@ var trail: Array[Vector2] = []
 var actors: Array[AnimatedSprite2D] = []
 var actor_ids: Array = []
 var skill_animations: Dictionary = {}
+var skill_hidden: Dictionary = {}
+var skill_holds: Dictionary = {}
 var min_observed_x = INF
 var max_observed_x = -INF
 var dash_cd = 0.0
@@ -30,6 +32,14 @@ func _ready() -> void:
 	z_index = 6
 
 func set_party(party: Array, leader: String) -> void:
+	# Removing a caster cancels only that caster's hold; a simultaneous witch or
+	# fist PF keeps its own timer and the original incoming velocity snapshot.
+	for owner in skill_holds.keys():
+		if not party.has(owner): skill_holds.erase(owner)
+	if freeze_time > 0.0:
+		freeze_time = 0.0
+		for remaining in skill_holds.values(): freeze_time = maxf(freeze_time, float(remaining))
+		if freeze_time <= 0.0: velocity = frozen_velocity
 	for sprite in actors:
 		sprite.queue_free()
 	actors.clear()
@@ -41,14 +51,23 @@ func set_party(party: Array, leader: String) -> void:
 		var sprite = Art.actor(id, 2.7 if id == leader else 2.2)
 		add_child(sprite)
 		actors.append(sprite)
+		if freeze_time > 0.0 and not skill_holds.has(id): sprite.pause()
 	trail.clear()
 	skill_animations.clear()
+	skill_hidden.clear()
 
 func play_skill(id: String) -> void:
 	skill_animations[id] = 0.65
 	var index = actor_ids.find(id)
 	if index >= 0 and actors[index].sprite_frames.has_animation("skill_ready"):
 		actors[index].play("skill_ready")
+
+func hide_for_skill(id: String, duration: float) -> void:
+	# Some original unique effects already contain the caster's pixel actor.
+	# Hide only that actor, with an independent timer from the shared ball hold.
+	skill_hidden[id] = maxf(float(skill_hidden.get(id, 0.0)), duration)
+	var index = actor_ids.find(id)
+	if index >= 0: actors[index].visible = false
 
 func reset_at_gate() -> void:
 	position = Vector2(280, 450)
@@ -58,11 +77,20 @@ func reset_at_gate() -> void:
 	dash_time = 0.0
 	dash_owns_velocity = false
 	freeze_time = 0.0
+	frozen_velocity = Vector2.ZERO
+	skill_holds.clear()
+	skill_hidden.clear()
+	skill_animations.clear()
+	for actor in actors:
+		actor.visible = true
+		actor.play()
 	trail.clear()
 
 func hold_for_skill(duration: float, owner: String = "dimension_witch") -> void:
 	if freeze_time <= 0.0:
 		frozen_velocity = velocity
+		skill_holds.clear()
+	skill_holds[owner] = maxf(float(skill_holds.get(owner, 0.0)), duration)
 	freeze_time = maxf(freeze_time, duration)
 	velocity = Vector2.ZERO
 	dash_time = 0.0
@@ -81,6 +109,12 @@ func dash(target: Vector2) -> bool:
 	return true
 
 func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
+	for id in skill_hidden.keys():
+		skill_hidden[id] = maxf(0.0, float(skill_hidden[id])-delta)
+		if skill_hidden[id] <= 0.000001:
+			skill_hidden.erase(id)
+			var index = actor_ids.find(id)
+			if index >= 0: actors[index].visible = true
 	launch_cd = maxf(0.0, launch_cd-delta)
 	dash_cd = maxf(0.0, dash_cd-delta)
 	var was_dashing = dash_time > 0.0
@@ -96,9 +130,14 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 	if freeze_time > 0.0:
 		arena.board.advance(delta,left,right)
 		freeze_time = maxf(0.0,freeze_time-delta)
+		for owner in skill_holds.keys():
+			skill_holds[owner] = maxf(0.0, float(skill_holds[owner])-delta)
+			if skill_holds[owner] <= 0.000001: skill_holds.erase(owner)
+		if freeze_time <= 0.000001: freeze_time = 0.0
 		for id in skill_animations:
 			skill_animations[id] = maxf(0.0,float(skill_animations[id])-delta)
 		if freeze_time <= 0.0:
+			skill_holds.clear()
 			velocity = frozen_velocity
 			for actor in actors: actor.play()
 		queue_redraw()
