@@ -13,6 +13,7 @@ var sprites: Array[Sprite2D] = []
 var held_last = [false, false]
 var swing_left = [0.0, 0.0]
 var length_factor = 0.95
+var wall_collision: CollisionPolygon2D
 
 static func map_point(point: Vector2) -> Vector2:
 	return OFFSET + point*SCALE
@@ -25,6 +26,7 @@ func setup(owner_arena: Node2D) -> void:
 	wall.collision_layer = 1
 	wall.collision_mask = 0
 	var collision = CollisionPolygon2D.new()
+	wall_collision = collision
 	var polygon = PackedVector2Array()
 	for point in WALL:
 		polygon.append(map_point(point))
