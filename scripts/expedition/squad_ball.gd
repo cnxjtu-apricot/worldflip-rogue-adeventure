@@ -19,6 +19,7 @@ var freeze_time = 0.0
 var frozen_velocity = Vector2.ZERO
 var hurt_time = 0.0
 var dash_owns_velocity = false
+var revive_animations: Dictionary = {}
 
 func _ready() -> void:
 	collision_layer = 4
@@ -40,21 +41,49 @@ func set_party(party: Array, leader: String) -> void:
 		freeze_time = 0.0
 		for remaining in skill_holds.values(): freeze_time = maxf(freeze_time, float(remaining))
 		if freeze_time <= 0.0: velocity = frozen_velocity
-	for sprite in actors:
-		sprite.queue_free()
+	var previous: Dictionary = {}
+	for i in actor_ids.size(): previous[actor_ids[i]]=actors[i]
 	actors.clear()
-	actor_ids = [leader]
+	actor_ids = [leader] if party.has(leader) else []
 	for id in party:
 		if id != leader:
 			actor_ids.append(id)
 	for id in actor_ids:
-		var sprite = Art.actor(id, 2.7 if id == leader else 2.2)
-		add_child(sprite)
+		var sprite: AnimatedSprite2D = previous.get(id)
+		if sprite == null:
+			sprite = Art.actor(id,2.7 if id == leader else 2.2)
+			add_child(sprite)
+		else: previous.erase(id)
+		sprite.scale = Vector2.ONE*(2.7 if id == leader else 2.2)
 		actors.append(sprite)
 		if freeze_time > 0.0 and not skill_holds.has(id): sprite.pause()
-	trail.clear()
-	skill_animations.clear()
-	skill_hidden.clear()
+	for sprite in previous.values(): sprite.queue_free()
+	for id in skill_hidden.keys():
+		if not party.has(id): skill_hidden.erase(id)
+
+func cancel_hold(hero: String) -> void:
+	skill_holds.erase(hero); skill_hidden.erase(hero); skill_animations.erase(hero)
+	var had_hold = freeze_time > 0.0
+	freeze_time = 0.0
+	for value in skill_holds.values(): freeze_time=maxf(freeze_time,value)
+	if had_hold and freeze_time <= 0.0:
+		velocity=frozen_velocity
+		for actor in actors: actor.play()
+
+func play_revival(hero: String) -> void:
+	revive_animations[hero]=0.6
+	var index=actor_ids.find(hero)
+	if index >= 0: actors[index].visible=true; actors[index].play("revive")
+
+func member_position(hero: String) -> Vector2:
+	var index=actor_ids.find(hero)
+	return position+actors[index].position+actors[index].offset*actors[index].scale if index >= 0 else position
+
+func clamp_member(point: Vector2) -> Vector2:
+	# Native side walls are vertical above 444, then funnel toward the paddles.
+	var y=clampf(point.y,64,540)
+	var left=maxf(132.0+maxf(0,y-432)*1.15,230.0-maxf(0,y-56)*2.0)
+	return Vector2(clampf(point.x,left,560-left),y)
 
 func play_skill(id: String) -> void:
 	skill_animations[id] = 0.65
@@ -81,6 +110,7 @@ func reset_at_gate() -> void:
 	skill_holds.clear()
 	skill_hidden.clear()
 	skill_animations.clear()
+	revive_animations.clear()
 	for actor in actors:
 		actor.visible = true
 		actor.play()
@@ -124,8 +154,9 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		dash_owns_velocity = false
 		if arena.run.level("dash_float") > 0: arena.float_time = maxf(arena.float_time, 0.45)
 	hurt_time = maxf(0.0, hurt_time-delta)
-	for actor in actors:
-		actor.modulate = Color(1.0,0.45,0.45) if hurt_time > 0.0 else Color.WHITE
+	for i in actors.size():
+		var member: Dictionary = arena.run.members[actor_ids[i]]
+		actors[i].modulate = Color(1.0,0.45,0.45) if member.hurt_flash > 0.0 else Color(0.7,1,1) if member.invulnerable > 0.5 else Color.WHITE
 	collision_mask = 1 if piercing else 3
 	if freeze_time > 0.0:
 		arena.board.advance(delta,left,right)
@@ -192,10 +223,15 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		var offset = Vector2.ZERO
 		if i > 0 and trail.size() > i*7:
 			offset = trail[i*7] - position
-		actors[i].position = offset
+		var native_offset = actors[i].offset*actors[i].scale
+		var desired = clamp_member(position+offset+native_offset)-position-native_offset
+		actors[i].position = clamp_member(position+native_offset+actors[i].position.lerp(desired,minf(1,delta*22)))-position-native_offset
 		actors[i].z_index = -i
 		var id: String = actor_ids[i]
 		var animation = "walk_back" if velocity.y < -30 else "walk_front"
+		if float(revive_animations.get(id,0)) > 0:
+			revive_animations[id]=maxf(0,revive_animations[id]-delta)
+			animation="revive"
 		if float(skill_animations.get(id, 0.0)) > 0.0 and actors[i].sprite_frames.has_animation("skill_ready"):
 			animation = "skill_ready"
 			skill_animations[id] = maxf(0.0, float(skill_animations[id])-delta)
@@ -241,5 +277,6 @@ func _draw() -> void:
 			draw_line(-velocity.normalized()*(18+i*9),-velocity.normalized()*(28+i*9),Color(0.7,0.95,1,0.75-i*0.15),3)
 	if arena.float_time > 0.0:
 		draw_arc(Vector2.ZERO,radius+9,0,TAU,20,Color(0.45,1.0,0.65,0.7),2)
-	if arena.run.shield_total() > 0.0:
-		draw_arc(Vector2.ZERO,radius+12,0,TAU,32,Color(0.5,0.85,1.0,0.65),2)
+	for i in actor_ids.size():
+		if arena.run.shield_total(actor_ids[i]) > 0.0:
+			draw_arc(member_position(actor_ids[i])-position,radius+9,0,TAU,32,Color(0.5,0.85,1.0,0.65),2)
