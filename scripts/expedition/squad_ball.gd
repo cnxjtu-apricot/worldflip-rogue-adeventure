@@ -6,6 +6,7 @@ var radius = 12.0
 var gravity = 640.0
 var launch_cd = 0.0
 var trail: Array[Vector2] = []
+const MEMBER_SPACING = 38.0
 var actors: Array[AnimatedSprite2D] = []
 var actor_ids: Array = []
 var skill_animations: Dictionary = {}
@@ -115,6 +116,7 @@ func reset_at_gate() -> void:
 		actor.visible = true
 		actor.play()
 	trail.clear()
+	for actor in actors: actor.position = Vector2.ZERO
 
 func hold_for_skill(duration: float, owner: String = "dimension_witch") -> void:
 	if freeze_time <= 0.0:
@@ -181,6 +183,9 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 	var steps = maxi(1, ceili(maxf(velocity.length(), 1500.0)*delta/3.0))
 	for step in steps:
 		var old = position
+		var previous_centers: Dictionary = {}
+		for i in actor_ids.size(): previous_centers[actor_ids[i]] = position+actors[i].position
+		remember_path(position)
 		arena.board.advance(delta/float(steps),left,right)
 		resolve_paddles(left,right)
 		var remaining = velocity * delta / float(steps)
@@ -188,6 +193,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 			var collision = move_and_collide(remaining)
 			if collision == null:
 				break
+			remember_path(position)
 			var collider = collision.get_collider()
 			if collider.has_method("hit") and not collider.dead:
 				arena.natural_contact(collider)
@@ -204,11 +210,14 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 			if remaining.length() < 0.05:
 				break
 		resolve_paddles(left,right)
-		if piercing:
-			arena.piercing_contacts(old, position)
-			if freeze_time > 0.0:
-				queue_redraw()
-				return travelled+old.distance_to(position)
+		remember_path(position)
+		place_followers()
+		for i in actor_ids.size():
+			var hero: String = actor_ids[i]
+			arena.member_contacts(hero,previous_centers.get(hero,position),position+actors[i].position)
+		if freeze_time > 0.0:
+			queue_redraw()
+			return travelled+old.distance_to(position)
 		travelled += old.distance_to(position)
 		min_observed_x = minf(min_observed_x, position.x)
 		max_observed_x = maxf(max_observed_x, position.x)
@@ -216,16 +225,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 			arena.fall_rescue()
 			reset_at_gate()
 			return 0.0
-	trail.push_front(position)
-	if trail.size() > 240:
-		trail.resize(240)
 	for i in actors.size():
-		var offset = Vector2.ZERO
-		if i > 0 and trail.size() > i*7:
-			offset = trail[i*7] - position
-		var native_offset = actors[i].offset*actors[i].scale
-		var desired = clamp_member(position+offset+native_offset)-position-native_offset
-		actors[i].position = clamp_member(position+native_offset+actors[i].position.lerp(desired,minf(1,delta*22)))-position-native_offset
 		actors[i].z_index = -i
 		var id: String = actor_ids[i]
 		var animation = "walk_back" if velocity.y < -30 else "walk_front"
@@ -280,3 +280,25 @@ func _draw() -> void:
 	for i in actor_ids.size():
 		if arena.run.shield_total(actor_ids[i]) > 0.0:
 			draw_arc(member_position(actor_ids[i])-position,radius+9,0,TAU,32,Color(0.5,0.85,1.0,0.65),2)
+
+func remember_path(point: Vector2) -> void:
+	if not trail.is_empty() and trail[0].distance_to(point) > 120.0: trail.clear()
+	if trail.is_empty() or trail[0].distance_to(point) >= 0.5: trail.push_front(point)
+	var length = 0.0
+	for i in range(1,trail.size()):
+		length += trail[i-1].distance_to(trail[i])
+		if length > maxf(100,(actors.size()+1)*MEMBER_SPACING):
+			trail.resize(i+1)
+			break
+
+func trail_point(distance: float) -> Vector2:
+	if trail.is_empty(): return position
+	for i in range(1,trail.size()):
+		var length = trail[i-1].distance_to(trail[i])
+		if length >= distance: return trail[i-1].lerp(trail[i],distance/maxf(length,0.001))
+		distance -= length
+	return trail.back()
+
+func place_followers() -> void:
+	for i in actors.size():
+		actors[i].position = trail_point(i*MEMBER_SPACING)-position if i > 0 else Vector2.ZERO

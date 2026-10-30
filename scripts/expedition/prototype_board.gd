@@ -18,6 +18,7 @@ static func map_point(point: Vector2) -> Vector2:
 	return OFFSET + point*SCALE
 
 func setup(owner_arena: Node2D) -> void:
+	z_index = 2 # Native charge wedges are under both flippers.
 	arena = owner_arena
 	length_factor = arena.run.facilities.length
 	var wall = StaticBody2D.new()
