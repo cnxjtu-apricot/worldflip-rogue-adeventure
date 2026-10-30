@@ -4,7 +4,7 @@ const COURSES = {"T02":"orientation","T03":"direct","T04":"dash","T05":"pf","T06
 const RESULTS = ["manual","demonstrated","skipped"]
 
 static func fresh() -> Dictionary:
-	return {"status":"new","stage":"T00","outcomes":{},"menus":[],"intro_seen":false,"unlocked":false,"practice_card":""}
+	return {"status":"new","stage":"T00","outcomes":{},"menus":[],"intro_seen":false,"unlocked":false,"practice_card":"","restart_requested":false}
 
 static func normalize(value: Variant) -> Dictionary:
 	var result = fresh()
@@ -12,6 +12,7 @@ static func normalize(value: Variant) -> Dictionary:
 	if value.get("status","") in ["new","in_progress","completed","skipped"]: result.status = value.status
 	if STAGES.has(value.get("stage","")): result.stage = value.stage
 	result.intro_seen = bool(value.get("intro_seen",false))
+	result.restart_requested = bool(value.get("restart_requested",false)) and result.status == "new"
 	result.unlocked = bool(value.get("unlocked",false)) or result.status in ["completed","skipped"]
 	if value.get("practice_card","") in ["direct","pf","skill"]: result.practice_card = value.practice_card
 	if value.get("outcomes") is Dictionary:
