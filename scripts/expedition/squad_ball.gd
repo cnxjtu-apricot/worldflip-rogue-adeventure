@@ -177,6 +177,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		return 0.0
 	if arena.float_time <= 0.0:
 		velocity.y += gravity*delta
+	if arena.terrain!=null: arena.terrain.modify_velocity(delta)
 	velocity = velocity.limit_length(1000.0)
 	var travelled = 0.0
 	# Bound both ball travel and the fastest rotating paddle tip to < radius/3.
@@ -195,6 +196,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 				break
 			remember_path(position)
 			var collider = collision.get_collider()
+			if arena.terrain!=null: arena.terrain.body_collision(collider)
 			if collider.has_method("hit") and not collider.dead:
 				arena.natural_contact(collider)
 				if freeze_time > 0.0:
