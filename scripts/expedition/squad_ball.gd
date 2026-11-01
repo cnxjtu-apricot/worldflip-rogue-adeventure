@@ -132,6 +132,7 @@ func hold_for_skill(duration: float, owner: String = "dimension_witch") -> void:
 	skill_animations[owner] = duration
 
 func dash(target: Vector2) -> bool:
+	if arena.terrain!=null and arena.terrain.dash_locked>0: return false
 	if dash_cd > 0.0 or freeze_time > 0.0 or position.distance_to(target) < 1.0:
 		return false
 	dash_cd = arena.run.facilities.dash_cooldown
