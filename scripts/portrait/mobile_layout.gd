@@ -39,9 +39,8 @@ static func field(container: SubViewportContainer, owner: Control, viewport: Sub
 		var height=796+ceili(maxf(0,owner.size.y-1280)/container.scale.y)
 		container.size=Vector2(448,height)
 		viewport.size=Vector2i(448,height)
-		var camera=original
-		camera.origin.y+=(height-796)*0.5
-		viewport.canvas_transform=camera
+		# Preserve authored framing; tall phones gain thumb space beneath the field.
+		viewport.canvas_transform=original
 	owner.resized.connect(resize)
 	container.tree_exiting.connect(func(): if owner.resized.is_connected(resize): owner.resized.disconnect(resize))
 	resize.call()
