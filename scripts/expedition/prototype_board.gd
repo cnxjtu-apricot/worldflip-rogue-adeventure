@@ -95,11 +95,27 @@ func contact(center: Vector2, radius: float, side: int) -> Dictionary:
 		return {}
 	var normal = (closest-center if inside else center-closest).normalized()
 	if normal.is_zero_approx(): normal = Vector2.UP
-	return {"normal":normal,"point":closest+normal*(radius+0.15)}
+	return {"normal":normal,"point":closest+normal*(radius+0.15),"surface":closest}
 
 func can_launch(side: int) -> bool:
 	return swing_left[side] > 0.0
 
 func consume_stroke(side: int) -> void:
 	swing_left[side] = 0.0
+
+func launch_velocity(side: int, point: Vector2, incoming: Vector2) -> Vector2:
+	# The impulse follows the rotating blade's point velocity (tangent to its
+	# circular arc). Hinge-to-tip distance controls leverage, never screen centre.
+	var hinge=map_point(PIVOTS[side])
+	var arm=(point-hinge).rotated(-angles[side])
+	var sign_x=1.0 if side==0 else -1.0
+	var fraction=clampf(arm.x*sign_x/(86.0*length_factor),0,1)
+	# Radial direction differs along the actual blade, so hinge and tip contacts
+	# produce different trajectories. Clamp the hinge radius to avoid a singularity.
+	var radial=Vector2(sign_x*maxf(18,arm.x*sign_x),arm.y)
+	var blade=radial.rotated(angles[side]).normalized()
+	var impulse=Vector2(blade.y,-blade.x)*sign_x
+	var tangent=incoming.dot(blade)*blade*0.16
+	var result=impulse*lerpf(560,650,fraction)+tangent.limit_length(90)
+	return result.limit_length(670)*float(arena.run.facilities.force)
 

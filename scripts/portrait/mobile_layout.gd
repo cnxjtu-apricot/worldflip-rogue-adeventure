@@ -39,8 +39,10 @@ static func field(container: SubViewportContainer, owner: Control, viewport: Sub
 		var height=796+ceili(maxf(0,owner.size.y-1280)/container.scale.y)
 		container.size=Vector2(448,height)
 		viewport.size=Vector2i(448,height)
-		# Preserve authored framing; tall phones gain thumb space beneath the field.
-		viewport.canvas_transform=original
+		# User PPT: fill the phone with a uniform camera zoom, cropping the sides.
+		# No extra input panel and no stretching of art or physics bodies.
+		var zoom=float(height)/796.0
+		viewport.canvas_transform=Transform2D(0,Vector2.ONE*zoom,0,Vector2(224*(1-zoom),0))*original
 	owner.resized.connect(resize)
 	container.tree_exiting.connect(func(): if owner.resized.is_connected(resize): owner.resized.disconnect(resize))
 	resize.call()

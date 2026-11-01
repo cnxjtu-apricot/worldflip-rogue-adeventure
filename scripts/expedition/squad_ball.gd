@@ -251,7 +251,7 @@ func resolve_paddles(left: bool, right: bool) -> void:
 		var incoming = velocity.dot(hit.normal) < 0.0
 		if launch_cd <= 0.0 and arena.board.can_launch(side) and (incoming or velocity.y > -30):
 			arena.board.consume_stroke(side)
-			launch(side)
+			launch(side,hit.surface)
 		elif incoming:
 			# Passive contact absorbs energy even while floating. A held flipper
 			# catches softly; tangential motion remains for controlled positioning.
@@ -261,11 +261,13 @@ func resolve_paddles(left: bool, right: bool) -> void:
 			velocity = tangent*0.88 - hit.normal*normal_speed*(0.08 if held else 0.30)
 			dash_owns_velocity = false
 
-func launch(side: int) -> void:
+func launch(side: int, contact_point: Vector2=Vector2.INF) -> void:
 	launch_cd = 0.28
 	dash_owns_velocity = false
-	var aim_x = (position.x - 280.0) * -0.68
-	velocity = Vector2(aim_x + (75.0 if side == 0 else -75.0), -700.0)*float(arena.run.facilities.force)
+	var point=contact_point
+	if not point.is_finite():
+		point=arena.board.map_point(arena.board.PIVOTS[side])+Vector2(48 if side==0 else -48,12).rotated(arena.board.angles[side])
+	velocity = arena.board.launch_velocity(side,point,velocity)
 	arena.paddle_launched(velocity.normalized())
 
 func _draw() -> void:
