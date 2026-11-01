@@ -30,8 +30,8 @@ func setup(owner_arena: Node2D) -> void:
 	var polygon = PackedVector2Array()
 	for point in WALL:
 		polygon.append(map_point(point))
-	if not arena.run.scene_id.is_empty():
-		polygon = preload("res://scripts/expedition/scene_catalog.gd").wall_polygon(arena.run.scene_id)
+	if not arena.run.current_field().is_empty():
+		polygon = preload("res://scripts/expedition/scene_catalog.gd").wall_polygon(arena.run.current_field())
 	# Filled solids, not a zero-thickness one-way outline.
 	collision.polygon = polygon
 	wall.add_child(collision)
