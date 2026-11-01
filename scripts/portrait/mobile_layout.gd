@@ -22,6 +22,17 @@ static func apply(layer: CanvasLayer, screen: Control) -> void:
 static func full(node: Control) -> void:
 	node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+static func cover(node: Control) -> void:
+	if not preload("res://scripts/portrait/touch_controls.gd").mobile(): return
+	var owner=node.get_parent() as Control
+	var resize=func():
+		var factor=maxf(owner.size.x/720.0,owner.size.y/1280.0)
+		node.scale=Vector2.ONE*factor
+		node.position=(owner.size-Vector2(720,1280)*factor)*0.5
+	owner.resized.connect(resize)
+	node.tree_exiting.connect(func(): if owner.resized.is_connected(resize): owner.resized.disconnect(resize))
+	resize.call()
+
 static func vertical(node: Control, reference_height: float=1280, weight: float=1.0) -> void:
 	var top=node.position.y-reference_height*weight
 	var bottom=top+node.size.y
