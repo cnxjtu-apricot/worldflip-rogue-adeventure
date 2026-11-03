@@ -3,6 +3,8 @@ extends RefCounted
 const REGIONS = ["upper","lower_left","lower_right"]
 const ACTIONS = ["dash","lpaddle","rpaddle"]
 const TITLES = {"upper":"上方区域","lower_left":"下方左区","lower_right":"下方右区"}
+static func mobile() -> bool:
+	return OS.has_feature("android") or OS.has_feature("ios") or OS.get_cmdline_user_args().has("--touch-controls")
 static func defaults() -> Dictionary:
 	return {"upper":"dash","lower_left":"lpaddle","lower_right":"rpaddle","split":0.70}
 static func normalize(raw: Variant) -> Dictionary:

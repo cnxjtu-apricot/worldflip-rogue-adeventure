@@ -6,7 +6,7 @@ static func frame(safe: Rect2) -> Dictionary:
 	return {"size":Vector2(720,safe.size.y/factor),"transform":Transform2D(0,Vector2.ONE*factor,0,safe.position+Vector2((safe.size.x-720*factor)*0.5,0))}
 
 static func apply(layer: CanvasLayer, screen: Control) -> void:
-	if not preload("res://scripts/portrait/touch_controls.gd").mobile(): return
+	if not preload("res://scripts/portrait/touch_map.gd").mobile(): return
 	var viewport=layer.get_viewport()
 	var safe=viewport.get_visible_rect()
 	if OS.has_feature("android"):
@@ -23,7 +23,7 @@ static func full(node: Control) -> void:
 	node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 static func cover(node: Control) -> void:
-	if not preload("res://scripts/portrait/touch_controls.gd").mobile(): return
+	if not preload("res://scripts/portrait/touch_map.gd").mobile(): return
 	var owner=node.get_parent() as Control
 	var resize=func():
 		var factor=maxf(owner.size.x/720.0,owner.size.y/1280.0)
