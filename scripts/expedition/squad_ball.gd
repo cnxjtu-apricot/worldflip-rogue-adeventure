@@ -180,9 +180,12 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		velocity.y += gravity*delta
 	if arena.terrain!=null: arena.terrain.modify_velocity(delta)
 	velocity = velocity.limit_length(1000.0)
+	# Scale travelled time, not stored velocity: the timed wall boost must not
+	# multiply itself every physics frame or leave permanent extra speed.
+	var speed_factor=arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() else 1.0
 	var travelled = 0.0
 	# Bound both ball travel and the fastest rotating paddle tip to < radius/3.
-	var steps = maxi(1, ceili(maxf(velocity.length(), 1500.0)*delta/3.0))
+	var steps = maxi(1, ceili(maxf(velocity.length()*speed_factor, 1500.0)*delta/3.0))
 	for step in steps:
 		var old = position
 		var previous_centers: Dictionary = {}
@@ -190,13 +193,15 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		remember_path(position)
 		arena.board.advance(delta/float(steps),left,right)
 		resolve_paddles(left,right)
-		var remaining = velocity * delta / float(steps)
+		var remaining = velocity * speed_factor * delta / float(steps)
 		for bounce in 4:
 			var collision = move_and_collide(remaining)
 			if collision == null:
 				break
 			remember_path(position)
 			var collider = collision.get_collider()
+			if collider==arena.board.wall_collision.get_parent() and absf(collision.get_normal().x)>0.4 and arena.collectible_combat.enabled():
+				arena.run.buff_runtime.wall_contact("left" if collision.get_normal().x>0 else "right")
 			if arena.terrain!=null: arena.terrain.body_collision(collider)
 			if collider.has_method("hit") and not collider.dead:
 				arena.natural_contact(collider)

@@ -6,10 +6,11 @@ const TITLES = {"upper":"上方区域","lower_left":"下方左区","lower_right"
 static func mobile() -> bool:
 	return OS.has_feature("android") or OS.has_feature("ios") or OS.get_cmdline_user_args().has("--touch-controls")
 static func defaults() -> Dictionary:
-	return {"upper":"dash","lower_left":"lpaddle","lower_right":"rpaddle","split":0.70}
+	return {"mode":"original","upper":"dash","lower_left":"lpaddle","lower_right":"rpaddle","split":0.70}
 static func normalize(raw: Variant) -> Dictionary:
 	var out=defaults()
 	if not raw is Dictionary: return out
+	if raw.get("mode") in ["original","split"]: out.mode=raw.mode
 	var choices=[]
 	for region in REGIONS:
 		var action=raw.get(region,"")
@@ -35,6 +36,7 @@ static func rect(region: String, extent: Vector2, value: Dictionary) -> Rect2:
 	return Rect2(0 if region=="lower_left" else extent.x*0.5,edge,extent.x*0.5,extent.y-edge)
 static func instruction(action: String, value: Dictionary) -> String:
 	var mapping=normalize(value)
+	if mapping.mode=="original": return "轻点屏幕" if action=="dash" else "按住屏幕"
 	for region in REGIONS:
 		if mapping[region]==action: return ("空中短点" if action=="dash" else "按住")+TITLES[region]
 	return action
