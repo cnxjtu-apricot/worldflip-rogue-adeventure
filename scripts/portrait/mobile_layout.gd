@@ -49,7 +49,7 @@ static func vertical(node: Control, reference_height: float=1280, weight: float=
 
 static func page(node: Control, expand: bool) -> void:
 	if expand:
-		full(node); node.offset_top=96; node.offset_bottom=-112
+		full(node); node.offset_top=64; node.offset_bottom=-112
 	else: vertical(node,1280,0.5)
 
 static func field(container: SubViewportContainer, owner: Control, viewport: SubViewport, protected_points: PackedVector2Array=PackedVector2Array(), arena_origin: Vector2=Vector2.ZERO, native_frame: Rect2=Rect2()) -> void:
