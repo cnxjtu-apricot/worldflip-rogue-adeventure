@@ -21,6 +21,10 @@ var frozen_velocity = Vector2.ZERO
 var hurt_time = 0.0
 var dash_owns_velocity = false
 var revive_animations: Dictionary = {}
+var recovery_time = 0.0
+const RECOVERY_SECONDS = 0.75
+const RECOVERY_GRAVITY = 180.0
+const RECOVERY_SPEED = 80.0
 
 func _ready() -> void:
 	collision_layer = 4
@@ -101,9 +105,24 @@ func hide_for_skill(id: String, duration: float) -> void:
 
 func reset_at_gate() -> void:
 	position = Vector2(280, 450)
-	velocity = Vector2(100, -650)
+	clear_motion_state()
+	velocity = Vector2(100, -650)*arena.board.LAUNCH_SPEED_MULTIPLIER
 	launch_cd = 0.3
 	dash_cd = 0.0
+
+func recover_from_fall() -> void:
+	# Falling is a soft return to one resting blade, never another free launch
+	# into the enemy line. Keep the real dash cooldown across the rescue.
+	var side=0 if position.x < 280.0 else 1
+	clear_motion_state()
+	position = Vector2(225 if side == 0 else 335,450)
+	velocity = Vector2.ZERO
+	recovery_time = RECOVERY_SECONDS
+	launch_cd = 0.3
+	arena.clear_auto_input()
+
+func clear_motion_state() -> void:
+	recovery_time = 0.0
 	dash_time = 0.0
 	dash_owns_velocity = false
 	freeze_time = 0.0
@@ -133,7 +152,7 @@ func hold_for_skill(duration: float, owner: String = "dimension_witch") -> void:
 
 func dash(target: Vector2) -> bool:
 	if arena.terrain!=null and arena.terrain.dash_locked>0: return false
-	if dash_cd > 0.0 or freeze_time > 0.0 or position.distance_to(target) < 1.0:
+	if dash_cd > 0.0 or freeze_time > 0.0 or recovery_time > 0.0 or position.distance_to(target) < 1.0:
 		return false
 	dash_cd = arena.run.facilities.dash_cooldown
 	dash_time = 0.12
@@ -142,6 +161,10 @@ func dash(target: Vector2) -> bool:
 	return true
 
 func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
+	var recovering = recovery_time > 0.0
+	recovery_time = maxf(0.0,recovery_time-delta)
+	if recovering:
+		left = false; right = false
 	for id in skill_hidden.keys():
 		skill_hidden[id] = maxf(0.0, float(skill_hidden[id])-delta)
 		if skill_hidden[id] <= 0.000001:
@@ -160,7 +183,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 	for i in actors.size():
 		var member: Dictionary = arena.run.members[actor_ids[i]]
 		actors[i].modulate = Color(1.0,0.45,0.45) if member.hurt_flash > 0.0 else Color(0.7,1,1) if member.invulnerable > 0.5 else Color.WHITE
-	collision_mask = 1 if piercing else 3
+	collision_mask = 1 if piercing or recovering else 3
 	if freeze_time > 0.0:
 		arena.board.advance(delta,left,right)
 		freeze_time = maxf(0.0,freeze_time-delta)
@@ -176,9 +199,11 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 			for actor in actors: actor.play()
 		queue_redraw()
 		return 0.0
-	if arena.float_time <= 0.0:
+	if recovering:
+		velocity.y = minf(RECOVERY_SPEED,velocity.y+RECOVERY_GRAVITY*delta)
+	elif arena.float_time <= 0.0:
 		velocity.y += gravity*delta
-	if arena.terrain!=null: arena.terrain.modify_velocity(delta)
+	if not recovering and arena.terrain!=null: arena.terrain.modify_velocity(delta)
 	velocity = velocity.limit_length(1000.0)
 	# Scale travelled time, not stored velocity: the timed wall boost must not
 	# multiply itself every physics frame or leave permanent extra speed.
@@ -220,9 +245,10 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		resolve_paddles(left,right)
 		remember_path(position)
 		place_followers()
-		for i in actor_ids.size():
-			var hero: String = actor_ids[i]
-			arena.member_contacts(hero,previous_centers.get(hero,position),position+actors[i].position)
+		if not recovering:
+			for i in actor_ids.size():
+				var hero: String = actor_ids[i]
+				arena.member_contacts(hero,previous_centers.get(hero,position),position+actors[i].position)
 		if freeze_time > 0.0:
 			queue_redraw()
 			return travelled+old.distance_to(position)
@@ -231,7 +257,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		max_observed_x = maxf(max_observed_x, position.x)
 		if position.y > 615:
 			arena.fall_rescue()
-			reset_at_gate()
+			recover_from_fall()
 			return 0.0
 	for i in actors.size():
 		actors[i].z_index = -i

@@ -2,6 +2,9 @@ extends Node2D
 ## The prototype's art, paddle pivots and wall polygon in one coordinate system.
 const Art = preload("res://scripts/expedition/native_art.gd")
 const SCALE = 2.0
+const LAUNCH_SPEED_MULTIPLIER = 1.3
+const RAISE_ANGLE = 0.698132
+const RAISE_SECONDS = 0.05
 const OFFSET = Vector2(56, -20)
 const PIVOTS = [Vector2(60, 257), Vector2(167, 257)]
 const WALL = [Vector2(0,0),Vector2(0,320),Vector2(88,320),Vector2(91,272),Vector2(32,232),Vector2(32,56),Vector2(80,32),Vector2(144,32),Vector2(192,56),Vector2(192,232),Vector2(137,272),Vector2(136,320),Vector2(224,320),Vector2(224,0)]
@@ -60,8 +63,8 @@ func advance(delta: float, left: bool, right: bool) -> void:
 		else: swing_left[side] = maxf(0.0, swing_left[side]-delta)
 		if not held: swing_left[side] = 0.0
 		held_last[side] = held
-		var target = (-0.698132 if side == 0 else 0.698132) if held else 0.0
-		angles[side] = move_toward(angles[side], target, delta*0.698132/0.05)
+		var target = (-RAISE_ANGLE if side == 0 else RAISE_ANGLE) if held else 0.0
+		angles[side] = move_toward(angles[side], target, delta*RAISE_ANGLE/RAISE_SECONDS)
 		sprites[side].get_parent().rotation = angles[side]
 		var charge = arena.pf_charge()
 		sprites[side].material.set_shader_parameter("stage",charge.stage)
@@ -117,5 +120,5 @@ func launch_velocity(side: int, point: Vector2, incoming: Vector2) -> Vector2:
 	var impulse=Vector2(blade.y,-blade.x)*sign_x
 	var tangent=incoming.dot(blade)*blade*0.16
 	var result=impulse*lerpf(560,650,fraction)+tangent.limit_length(90)
-	return result.limit_length(670)*float(arena.run.facilities.force)
+	return result.limit_length(670)*float(arena.run.facilities.force)*LAUNCH_SPEED_MULTIPLIER
 
