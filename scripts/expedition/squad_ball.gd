@@ -22,9 +22,10 @@ var hurt_time = 0.0
 var dash_owns_velocity = false
 var revive_animations: Dictionary = {}
 var recovery_time = 0.0
-const RECOVERY_SECONDS = 0.75
-const RECOVERY_GRAVITY = 180.0
-const RECOVERY_SPEED = 80.0
+const FALL_LINE = 565.0
+const RECOVERY_SECONDS = 1.6
+const CATCH_HEIGHT = 535.0
+const CATCH_VELOCITY = Vector2(70,-430)
 
 func _ready() -> void:
 	collision_layer = 4
@@ -97,6 +98,7 @@ func play_skill(id: String) -> void:
 		actors[index].play("skill_ready")
 
 func hide_for_skill(id: String, duration: float) -> void:
+	if recovery_time > 0.0: return
 	# Some original unique effects already contain the caster's pixel actor.
 	# Hide only that actor, with an independent timer from the shared ball hold.
 	skill_hidden[id] = maxf(float(skill_hidden.get(id, 0.0)), duration)
@@ -111,14 +113,14 @@ func reset_at_gate() -> void:
 	dash_cd = 0.0
 
 func recover_from_fall() -> void:
-	# Falling is a soft return to one resting blade, never another free launch
-	# into the enemy line. Keep the real dash cooldown across the rescue.
-	var side=0 if position.x < 280.0 else 1
+	# The same low catch and upward handoff used by the training attendants.
+	# Protect the whole arc until the first normal blade contact, not just its rise.
+	var catch_x = clampf(position.x,252.0,308.0)
 	clear_motion_state()
-	position = Vector2(225 if side == 0 else 335,450)
-	velocity = Vector2.ZERO
+	position = Vector2(catch_x,CATCH_HEIGHT)
+	velocity = Vector2(CATCH_VELOCITY.x if catch_x < 280 else -CATCH_VELOCITY.x,CATCH_VELOCITY.y)
 	recovery_time = RECOVERY_SECONDS
-	launch_cd = 0.3
+	launch_cd = 0.0
 	arena.clear_auto_input()
 
 func clear_motion_state() -> void:
@@ -200,14 +202,14 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		queue_redraw()
 		return 0.0
 	if recovering:
-		velocity.y = minf(RECOVERY_SPEED,velocity.y+RECOVERY_GRAVITY*delta)
+		velocity.y += gravity*delta
 	elif arena.float_time <= 0.0:
 		velocity.y += gravity*delta
 	if not recovering and arena.terrain!=null: arena.terrain.modify_velocity(delta)
 	velocity = velocity.limit_length(1000.0)
 	# Scale travelled time, not stored velocity: the timed wall boost must not
 	# multiply itself every physics frame or leave permanent extra speed.
-	var speed_factor=arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() else 1.0
+	var speed_factor=arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() and not recovering else 1.0
 	var travelled = 0.0
 	# Bound both ball travel and the fastest rotating paddle tip to < radius/3.
 	var steps = maxi(1, ceili(maxf(velocity.length()*speed_factor, 1500.0)*delta/3.0))
@@ -225,9 +227,9 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 				break
 			remember_path(position)
 			var collider = collision.get_collider()
-			if collider==arena.board.wall_collision.get_parent() and absf(collision.get_normal().x)>0.4 and arena.collectible_combat.enabled():
+			if collider==arena.board.wall_collision.get_parent() and absf(collision.get_normal().x)>0.4 and arena.collectible_combat.enabled() and not recovering:
 				arena.run.buff_runtime.wall_contact("left" if collision.get_normal().x>0 else "right")
-			if arena.terrain!=null: arena.terrain.body_collision(collider)
+			if arena.terrain!=null and not recovering: arena.terrain.body_collision(collider)
 			if collider.has_method("hit") and not collider.dead:
 				arena.natural_contact(collider)
 				if freeze_time > 0.0:
@@ -255,9 +257,10 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		travelled += old.distance_to(position)
 		min_observed_x = minf(min_observed_x, position.x)
 		max_observed_x = maxf(max_observed_x, position.x)
-		if position.y > 615:
+		if position.y >= FALL_LINE and velocity.y > 0.0 and not recovering:
+			if is_instance_valid(arena.final_hit) and arena.final_hit.captured: return 0.0
 			arena.fall_rescue()
-			recover_from_fall()
+			if not arena.run.living().is_empty(): recover_from_fall()
 			return 0.0
 	for i in actors.size():
 		actors[i].z_index = -i
@@ -272,12 +275,20 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		if actors[i].animation != animation:
 			actors[i].play(animation)
 	queue_redraw()
-	return travelled
+	return 0.0 if recovering else travelled
 
 func resolve_paddles(left: bool, right: bool) -> void:
+	# A catcher toss starts below the blades: cross their underside once.
+	if recovery_time > 0.0 and velocity.y < 0.0: return
 	for side in 2:
 		var hit: Dictionary = arena.board.contact(position,radius,side)
 		if hit.is_empty(): continue
+		if recovery_time > 0.0 and hit.normal.y < -0.1:
+			recovery_time = 0.0
+			launch_cd = 0.0
+			position = hit.point
+			velocity = Vector2.ZERO
+			return # Give normal manual/auto input the next complete paddle stroke.
 		position = hit.point
 		var incoming = velocity.dot(hit.normal) < 0.0
 		if launch_cd <= 0.0 and arena.board.can_launch(side) and (incoming or velocity.y > -30):
