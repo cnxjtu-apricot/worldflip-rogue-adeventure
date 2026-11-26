@@ -26,6 +26,7 @@ var skill_hidden: Dictionary = {}
 var skill_holds: Dictionary = {}
 var min_observed_x = INF
 var max_observed_x = -INF
+var stalled_hinge_time := 0.0
 var dash_cd = 0.0
 var dash_time = 0.0
 var dash_windup := 0.0
@@ -145,6 +146,7 @@ func recover_from_fall() -> void:
 func clear_motion_state() -> void:
 	motion_visual.reset()
 	recovery_time = 0.0
+	stalled_hinge_time = 0.0
 	clear_dash_motion()
 	freeze_time = 0.0
 	frozen_velocity = Vector2.ZERO
@@ -273,6 +275,8 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 	var floating: bool = not recovering and arena.floating_active()
 	apply_gravity(delta,recovering)
 	if not recovering and arena.terrain!=null: arena.terrain.modify_velocity(delta)
+	if recovering or floating: stalled_hinge_time = 0.0
+	else: release_stalled_hinge(delta)
 	velocity = velocity.limit_length(1000.0)
 	if dash_time <= 0.0:
 		var blend := minf(1.0,dash_end_step/dash_fade_remaining) if dash_fade_remaining > 0.0 else 1.0
@@ -357,6 +361,22 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 func apply_gravity(delta: float, recovering: bool) -> void:
 	if recovering or not arena.floating_active():
 		velocity.y += gravity*delta
+
+func release_stalled_hinge(delta: float) -> void:
+	var board: Node2D = arena.board
+	var left: Vector2 = board.map_point(board.PIVOTS[0])
+	var right: Vector2 = board.map_point(board.PIVOTS[1])
+	var inward := 1.0 if position.x < left.x+3.0 else -1.0 if position.x > right.x-3.0 else 0.0
+	var near_edge := inward != 0.0 and position.y >= left.y-39.0 and position.y <= left.y+16.0
+	if not near_edge or velocity.length_squared() > 70.0*70.0:
+		stalled_hinge_time = 0.0
+		return
+	stalled_hinge_time += delta
+	if stalled_hinge_time < 0.24: return
+	# A stalled pocket is outside the playable blade. Move back over the board
+	# through normal collision sweeps without granting a launch or dash reset.
+	velocity = Vector2(inward*155.0,-175.0)
+	stalled_hinge_time = 0.0
 
 static func float_cruise(motion: Vector2, blend: float = 1.0) -> Vector2:
 	var heading := Vector2.UP if motion.is_zero_approx() else motion.normalized()

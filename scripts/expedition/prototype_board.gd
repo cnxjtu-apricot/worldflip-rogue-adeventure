@@ -9,7 +9,7 @@ const LOWER_SPEED = PI*5.0
 const RAISE_SECONDS = RAISE_ANGLE/RAISE_SPEED
 const SHOT_POINTS = [0.14,0.36,0.78]
 # Aim (screen angle on the left), aim weight, normal restitution factor, extra lift.
-const SHOT_ADJUSTMENTS = [Vector4(-25.0,.80,1.0,125.0),Vector4(-5.0,.50,.85,0.0),Vector4(66.0,.70,.65,0.0)]
+const SHOT_ADJUSTMENTS = [Vector4(-25.0,.80,1.0,125.0),Vector4(-5.0,.50,.85,0.0),Vector4(48.0,.70,.65,0.0)]
 const CHARGE_LIGHT = [Color("ffdf52"),Color("a9ff65"),Color("b9fdff")]
 const OFFSET = Vector2(56, -20)
 const PIVOTS = [Vector2(60, 257), Vector2(167, 257)]
