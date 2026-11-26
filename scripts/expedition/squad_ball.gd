@@ -8,6 +8,8 @@ const DASH_WINDUP := 8.0/60.0
 const DASH_PULL_DISTANCE_IN_RADII := 16.0/30.0
 const DASH_INHERITANCE := 0.2
 const DASH_TRAVEL_WINDOW := 0.12
+const FLOAT_CRUISE_SPEED := DASH_SPEED*0.7
+const FLOAT_DASH_FADE := 0.28
 var arena: Node2D
 var radius = 12.0
 var gravity = 640.0
@@ -28,6 +30,7 @@ var dash_cd = 0.0
 var dash_time = 0.0
 var dash_windup := 0.0
 var dash_release_velocity := Vector2.ZERO
+var dash_fade_remaining := 0.0
 var freeze_time = 0.0
 var frozen_velocity = Vector2.ZERO
 var hurt_time = 0.0
@@ -183,7 +186,7 @@ func dash(target: Vector2) -> bool:
 	if arena.terrain!=null and arena.terrain.dash_is_locked(): return false
 	if dash_cd > 0.0 or dash_windup > 0.0 or freeze_time > 0.0 or recovery_time > 0.0 or position.distance_to(target) < 1.0:
 		return false
-	var carried_velocity := Vector2.ZERO if arena.floating_active() else velocity*DASH_INHERITANCE
+	var carried_velocity := velocity*DASH_INHERITANCE
 	dash_release_velocity = position.direction_to(target)*DASH_SPEED+carried_velocity
 	dash_cd = arena.run.facilities.dash_cooldown
 	dash_windup = DASH_WINDUP
@@ -196,6 +199,7 @@ func clear_dash_motion() -> void:
 	dash_windup = 0.0
 	dash_time = 0.0
 	dash_release_velocity = Vector2.ZERO
+	dash_fade_remaining = 0.0
 	dash_owns_velocity = false
 	actor_layer.position = Vector2.ZERO
 
@@ -214,6 +218,7 @@ func advance_dash_windup(delta: float, left: bool, right: bool) -> float:
 		return 0.0
 	dash_windup = 0.0
 	dash_time = DASH_TRAVEL_WINDOW
+	dash_fade_remaining = FLOAT_DASH_FADE
 	velocity = dash_release_velocity
 	actor_layer.position = Vector2.ZERO
 	motion_visual.begin_dash(position)
@@ -244,6 +249,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 		queue_redraw()
 		return 0.0
 	var was_dashing = dash_time > 0.0
+	var dash_end_step := maxf(0.0,delta-dash_time)
 	dash_time = maxf(0.0, dash_time-delta)
 	if was_dashing and dash_time <= 0.0:
 		if dash_owns_velocity: velocity = velocity.limit_length(maxf(DASH_SPEED,dash_release_velocity.length()))
@@ -264,13 +270,15 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 			for actor in actors: actor.play()
 		queue_redraw()
 		return 0.0
+	var floating: bool = not recovering and arena.floating_active()
 	apply_gravity(delta,recovering)
 	if not recovering and arena.terrain!=null: arena.terrain.modify_velocity(delta)
 	velocity = velocity.limit_length(1000.0)
-	# Scale travelled time, not stored velocity: the timed wall boost must not
-	# multiply itself every physics frame or leave permanent extra speed.
-	var speed_factor=arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() and not recovering else 1.0
-	if not recovering: speed_factor *= 1.0 + arena.run.node_passives.total("Speedup")
+	if dash_time <= 0.0:
+		var blend := minf(1.0,dash_end_step/dash_fade_remaining) if dash_fade_remaining > 0.0 else 1.0
+		if floating: velocity = float_cruise(velocity,blend)
+		dash_fade_remaining = maxf(0.0,dash_fade_remaining-dash_end_step)
+	var speed_factor := travel_speed_factor(recovering or floating)
 	var travelled = 0.0
 	var steps := motion_steps(velocity,speed_factor,delta)
 	for step in steps:
@@ -299,16 +307,18 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 					velocity = Vector2.ZERO
 					queue_redraw()
 					return travelled+old.distance_to(position)
-			var speed_before := velocity.length()
-			if on_wall and not arena.floating_active():
+			if not recovering and arena.floating_active():
+				velocity = velocity.bounce(normal)
+				remaining = collision.get_remainder().bounce(normal)
+			elif on_wall:
+				var speed_before := velocity.length()
 				velocity = surface_velocity(velocity,normal,.30,.22361)
 				remaining = velocity*(collision.get_remainder().length()/maxf(.001,speed_before))
 			else:
-				velocity = velocity.bounce(normal) * (1.0 if arena.floating_active() else 0.98)
+				velocity = velocity.bounce(normal) * 0.98
 				remaining = collision.get_remainder().bounce(normal)
+				if absf(velocity.x) < 45.0: velocity.x += 65.0 if position.x < 280 else -65.0
 			dash_owns_velocity = false
-			if not on_wall and absf(velocity.x) < 45.0:
-				velocity.x += 65.0 if position.x < 280 else -65.0
 			if remaining.length() < 0.05:
 				break
 		resolve_paddles(left,right)
@@ -345,20 +355,18 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 	return 0.0 if recovering else travelled
 
 func apply_gravity(delta: float, recovering: bool) -> void:
-	var downward: Vector2 = Vector2.DOWN*gravity*delta
 	if recovering or not arena.floating_active():
-		velocity += downward
-		return
-	if dash_time > 0.0: return
-	for side in 2:
-		# Include the small separation left by the paddle collision solver.
-		var support: Dictionary = arena.board.contact(position,radius+0.25,side)
-		if support.is_empty(): continue
-		var normal: Vector2 = support.normal
-		if normal.y >= -0.1 or velocity.dot(normal) > 0.001: continue
-		# While floating, only gravity along the supporting blade acts on the ball.
-		velocity += downward.slide(normal)
-		return
+		velocity.y += gravity*delta
+
+static func float_cruise(motion: Vector2, blend: float = 1.0) -> Vector2:
+	var heading := Vector2.UP if motion.is_zero_approx() else motion.normalized()
+	return heading*lerpf(maxf(motion.length(),FLOAT_CRUISE_SPEED),FLOAT_CRUISE_SPEED,blend)
+
+func travel_speed_factor(fixed_speed: bool) -> float:
+	if fixed_speed: return 1.0
+	# Timed speed boosts scale travel rather than multiplying stored momentum.
+	var scale_factor: float = arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() else 1.0
+	return scale_factor*(1.0+arena.run.node_passives.total("Speedup"))
 
 static func surface_velocity(incoming: Vector2, normal: Vector2, restitution: float, friction: float) -> Vector2:
 	var inward := -incoming.dot(normal)
@@ -385,10 +393,13 @@ func resolve_paddles(_left: bool, _right: bool) -> void:
 			arena.board.consume_stroke(side)
 			launch(side,hit.surface,hit.normal)
 		elif incoming:
-			# Preserve rolling along the blade at low approach speeds. Applying
-			# full impact friction here would pin a ball with no spin model.
-			var rolling: bool=velocity.dot(hit.normal)>-24.0 or arena.floating_active()
-			velocity = velocity.slide(hit.normal) if rolling else surface_velocity(velocity,hit.normal,.05477,.59161)
+			if recovery_time <= 0.0 and arena.floating_active():
+				velocity = velocity.bounce(hit.normal)
+			else:
+				# Shallow landings roll along the blade. Full impact friction
+				# would pin a ball with no spin model.
+				var rolling: bool=velocity.dot(hit.normal)>-24.0
+				velocity = velocity.slide(hit.normal) if rolling else surface_velocity(velocity,hit.normal,.05477,.59161)
 			dash_owns_velocity = false
 
 func launch(side: int, contact_point: Vector2=Vector2.INF, contact_normal: Vector2=Vector2.ZERO) -> void:
@@ -399,6 +410,7 @@ func launch(side: int, contact_point: Vector2=Vector2.INF, contact_normal: Vecto
 	if not point.is_finite():
 		point=arena.board.map_point(arena.board.PIVOTS[side])+Vector2(48 if side==0 else -48,12).rotated(arena.board.angles[side])
 	velocity = arena.board.launch_velocity(side,point,velocity,contact_normal)
+	if recovery_time <= 0.0 and arena.floating_active(): velocity = float_cruise(velocity)
 	motion_visual.begin_launch(position)
 	launch_speed = velocity.length()
 	arena.paddle_launched(velocity.normalized())
@@ -420,15 +432,24 @@ func paddle_preview() -> Dictionary:
 	var ball_position := position
 	var incoming := velocity
 	var frame_time := 1.0/Engine.physics_ticks_per_second
-	var gravity_step: float=0.0 if arena.floating_active() else gravity*frame_time
-	var speed_scale: float=arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() else 1.0
-	speed_scale*=1.0+arena.run.node_passives.total("Speedup")
+	var floating: bool=arena.floating_active()
+	var gravity_step: float=0.0 if floating else gravity*frame_time
+	var speed_scale := travel_speed_factor(floating)
+	var dash_left: float = dash_time
+	var fade_left := dash_fade_remaining
 	var angle_time := 0.0
 	var cooldown: float = launch_cd
 	for frame in ceili(LOOK_AHEAD/frame_time):
 		cooldown=maxf(0.0,cooldown-frame_time)
 		incoming.y+=gravity_step
 		incoming=incoming.limit_length(1000.0)
+		if floating:
+			var coast_step := maxf(0.0,frame_time-dash_left)
+			dash_left = maxf(0.0,dash_left-frame_time)
+			if dash_left <= 0.0:
+				var blend := minf(1.0,coast_step/fade_left) if fade_left > 0.0 else 1.0
+				incoming = float_cruise(incoming,blend)
+				fade_left = maxf(0.0,fade_left-coast_step)
 		var steps := motion_steps(incoming,speed_scale,frame_time)
 		var step_time := frame_time/steps
 		for step in steps:
@@ -450,6 +471,7 @@ func paddle_preview() -> Dictionary:
 				var approach: Vector2=get_parent().global_transform.basis_xform(hit_position-position)
 				if test_move(global_transform,approach): return {}
 				var shot: Vector2=board.launch_velocity(side,hit.surface,incoming,hit.normal,angle)
+				if floating: shot = float_cruise(shot)
 				var hinge: Vector2=board.map_point(board.PIVOTS[side])
 				var marker: Vector2=hinge+(hit.surface-hinge).rotated(board.angles[side]-angle)
 				return {"side":side,"point":hit.surface,"origin":hit.point,"marker":marker,"start_velocity":shot}
