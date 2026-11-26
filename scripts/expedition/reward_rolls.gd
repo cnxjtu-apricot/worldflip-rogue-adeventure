@@ -6,6 +6,76 @@ extends RefCounted
 const Buffs=preload("res://scripts/expedition/collectible_buff_data.gd")
 const RARITIES=["普通","稀有","史诗","传说"]
 const BASE_COUNTS={"sword":[10,8,9,8],"fist":[10,8,9,9],"beam":[10,8,9,9],"other":[9,7,8,8]}
+const BATTLE_CHEST_TIERS={"battle":3,"elite":4,"boss":5}
+const CHEST_LIMITS={3:1,4:3,5:5}
+# Outcome weights for the ordinary chest in this order: empty, common, rare, upgrade.
+const ORDINARY_OUTCOMES=[30,40,20,10]
+const GOLD_UPGRADE_PERCENT=10
+# Gold and rainbow weights by number of collectibles, starting at zero.
+const CHEST_COUNTS={4:[5,45,35,15],5:[5,25,30,20,12,8]}
+const CHEST_RARITIES={4:[20,55,20,5],5:[8,30,40,22]}
+
+static func draw_battle_chest(candidates: Array, pf_type: String, kind: String, key: String, rng: RandomNumberGenerator) -> Dictionary:
+	var start: int=BATTLE_CHEST_TIERS[kind]
+	var tier=start
+	var ordinary=-1
+	if start==3:
+		ordinary=rng.rand_weighted(PackedFloat32Array(ORDINARY_OUTCOMES))
+		if ordinary==3: tier=4
+	elif start==4 and rng.randi_range(0,99)<GOLD_UPGRADE_PERCENT:
+		tier=5
+	var items: Array=[]
+	var result={"key":key,"start_tier":start,"tier":tier,"items":items}
+	if tier==3 and ordinary==0: return result
+	var buckets=_buckets(candidates,pf_type)
+	if tier==3:
+		_draw_at_or_below(buckets,ordinary-1,items,rng)
+		return result
+	var count=rng.rand_weighted(PackedFloat32Array(CHEST_COUNTS[tier]))
+	if kind=="boss" and not buckets[3].is_empty():
+		_draw_at_or_below(buckets,3,items,rng)
+		count=maxi(1,count)
+	while items.size()<count:
+		var available: Array=buckets.map(func(bucket): return not bucket.is_empty())
+		if not available.has(true): break
+		var weights=rarity_weights("chest",CHEST_RARITIES[tier],available)
+		var rarity=rng.rand_weighted(PackedFloat32Array(weights))
+		if not _draw_at_or_below(buckets,rarity,items,rng): break
+	return result
+
+static func valid_battle_chest(value: Variant, key: String, kind: String) -> bool:
+	if not value is Dictionary or value.get("key")!=key or not BATTLE_CHEST_TIERS.has(kind): return false
+	var start: int=BATTLE_CHEST_TIERS[kind]
+	var stored_start: Variant=value.get("start_tier")
+	var tier: Variant=value.get("tier")
+	if not (stored_start is int or stored_start is float) or float(stored_start)!=float(start): return false
+	if not (tier is int or tier is float): return false
+	if float(tier)!=float(start) and float(tier)!=float(mini(5,start+1)): return false
+	var items: Variant=value.get("items")
+	if not items is Array or items.size()>CHEST_LIMITS[int(tier)]: return false
+	var seen={}
+	for id in items:
+		if not id is String or not Buffs.ITEMS.has(id) or seen.has(id): return false
+		if tier==3 and Buffs.ITEMS[id].rarity not in ["普通","稀有"]: return false
+		seen[id]=true
+	return true
+
+static func _buckets(candidates: Array, pf_type: String) -> Array:
+	var buckets: Array=[[],[],[],[]]
+	var seen={}
+	for id in candidates:
+		if seen.has(id) or not Buffs.reward_eligible(str(id),pf_type): continue
+		var rarity=RARITIES.find(str(Buffs.ITEMS[id].rarity))
+		if rarity>=0: buckets[rarity].append(id)
+		seen[id]=true
+	return buckets
+
+static func _draw_at_or_below(buckets: Array, rarity: int, items: Array, rng: RandomNumberGenerator) -> bool:
+	for index in range(rarity,-1,-1):
+		if not buckets[index].is_empty():
+			items.append(buckets[index].pop_at(rng.randi_range(0,buckets[index].size()-1)))
+			return true
+	return false
 
 static func base_counts(pf_type: String) -> Array:
 	return BASE_COUNTS.get(pf_type,BASE_COUNTS.other).duplicate()
