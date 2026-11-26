@@ -1,8 +1,13 @@
 extends CharacterBody2D
 ## Swept wall/enemy motion plus substepped circles against original rotating paddles.
 const Art = preload("res://scripts/expedition/native_art.gd")
+const MotionVisual = preload("res://scripts/expedition/squad_motion_visual.gd")
 const GATE_LAUNCH_VELOCITY := Vector2(100, -650)
 const DASH_SPEED := 620.0
+const DASH_WINDUP := 8.0/60.0
+const DASH_PULL_DISTANCE_IN_RADII := 16.0/30.0
+const DASH_INHERITANCE := 0.2
+const DASH_TRAVEL_WINDOW := 0.12
 var arena: Node2D
 var radius = 12.0
 var gravity = 640.0
@@ -11,6 +16,8 @@ var launch_speed := 0.0
 var trail: Array[Vector2] = []
 const MEMBER_SPACING = 38.0
 var actors: Array[AnimatedSprite2D] = []
+var actor_layer := Node2D.new()
+var motion_visual := MotionVisual.new()
 var actor_ids: Array = []
 var skill_animations: Dictionary = {}
 var skill_hidden: Dictionary = {}
@@ -19,6 +26,8 @@ var min_observed_x = INF
 var max_observed_x = -INF
 var dash_cd = 0.0
 var dash_time = 0.0
+var dash_windup := 0.0
+var dash_release_velocity := Vector2.ZERO
 var freeze_time = 0.0
 var frozen_velocity = Vector2.ZERO
 var hurt_time = 0.0
@@ -39,6 +48,8 @@ func _ready() -> void:
 	circle.radius = radius
 	collider.shape = circle
 	add_child(collider)
+	add_child(motion_visual)
+	add_child(actor_layer)
 	z_index = 6
 
 func set_party(party: Array, leader: String) -> void:
@@ -61,7 +72,7 @@ func set_party(party: Array, leader: String) -> void:
 		var sprite: AnimatedSprite2D = previous.get(id)
 		if sprite == null:
 			sprite = Art.actor(id,2.7 if id == leader else 2.2)
-			add_child(sprite)
+			actor_layer.add_child(sprite)
 		else: previous.erase(id)
 		sprite.scale = Vector2.ONE*(2.7 if id == leader else 2.2)
 		actors.append(sprite)
@@ -112,6 +123,7 @@ func reset_at_gate() -> void:
 	position = Vector2(280, 450)
 	clear_motion_state()
 	velocity = GATE_LAUNCH_VELOCITY * arena.board.LAUNCH_SPEED_MULTIPLIER
+	motion_visual.begin_launch(position)
 	launch_speed = velocity.length()
 	launch_cd = 0.3
 	dash_cd = 0.0
@@ -128,9 +140,9 @@ func recover_from_fall() -> void:
 	arena.clear_auto_input()
 
 func clear_motion_state() -> void:
+	motion_visual.reset()
 	recovery_time = 0.0
-	dash_time = 0.0
-	dash_owns_velocity = false
+	clear_dash_motion()
 	freeze_time = 0.0
 	frozen_velocity = Vector2.ZERO
 	skill_holds.clear()
@@ -151,8 +163,7 @@ func hold_for_skill(duration: float, owner: String = "dimension_witch", hold_key
 	skill_holds[key] = maxf(float(skill_holds.get(key, 0.0)), duration)
 	freeze_time = maxf(freeze_time, duration)
 	velocity = Vector2.ZERO
-	dash_time = 0.0
-	dash_owns_velocity = false
+	clear_dash_motion()
 	for i in actors.size():
 		if actor_ids[i] != owner: actors[i].pause()
 	skill_animations[owner] = duration
@@ -169,16 +180,48 @@ func finish_fist(owner: String, recoil: Vector2) -> void:
 		for actor in actors: actor.play()
 
 func dash(target: Vector2) -> bool:
-	if arena.terrain!=null and arena.terrain.dash_locked>0: return false
-	if dash_cd > 0.0 or freeze_time > 0.0 or recovery_time > 0.0 or position.distance_to(target) < 1.0:
+	if arena.terrain!=null and arena.terrain.dash_is_locked(): return false
+	if dash_cd > 0.0 or dash_windup > 0.0 or freeze_time > 0.0 or recovery_time > 0.0 or position.distance_to(target) < 1.0:
 		return false
+	var carried_velocity := Vector2.ZERO if arena.floating_active() else velocity*DASH_INHERITANCE
+	dash_release_velocity = position.direction_to(target)*DASH_SPEED+carried_velocity
 	dash_cd = arena.run.facilities.dash_cooldown
-	dash_time = 0.12
+	dash_windup = DASH_WINDUP
+	dash_time = 0.0
 	dash_owns_velocity = true
-	velocity = position.direction_to(target) * DASH_SPEED
+	velocity = Vector2.ZERO
 	return true
 
+func clear_dash_motion() -> void:
+	dash_windup = 0.0
+	dash_time = 0.0
+	dash_release_velocity = Vector2.ZERO
+	dash_owns_velocity = false
+	actor_layer.position = Vector2.ZERO
+
+func advance_dash_windup(delta: float, left: bool, right: bool) -> float:
+	if dash_windup <= 0.0: return delta
+	if not dash_owns_velocity:
+		clear_dash_motion()
+		return delta
+	var waiting := minf(delta,dash_windup)
+	arena.board.advance(waiting,left,right)
+	dash_windup = maxf(0.0,dash_windup-waiting)
+	if dash_windup > 0.000001:
+		# Retract the sprite quadratically while the collision body stays anchored.
+		var progress := 1.0-dash_windup/DASH_WINDUP
+		actor_layer.position = -dash_release_velocity.normalized()*(radius*DASH_PULL_DISTANCE_IN_RADII*progress*progress)
+		return 0.0
+	dash_windup = 0.0
+	dash_time = DASH_TRAVEL_WINDOW
+	velocity = dash_release_velocity
+	actor_layer.position = Vector2.ZERO
+	motion_visual.begin_dash(position)
+	arena.dash_released()
+	return delta-waiting
+
 func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_paddles: bool = false) -> float:
+	motion_visual.advance(delta)
 	var recovering = recovery_time > 0.0
 	recovery_time = maxf(0.0,recovery_time-delta)
 	if recovering and not auxiliary_paddles:
@@ -191,17 +234,21 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 			if index >= 0: actors[index].visible = true
 	launch_cd = maxf(0.0, launch_cd-delta)
 	dash_cd = maxf(0.0, dash_cd-delta)
-	var was_dashing = dash_time > 0.0
-	dash_time = maxf(0.0, dash_time-delta)
-	if was_dashing and dash_time <= 0.0:
-		if dash_owns_velocity: velocity = velocity.limit_length(DASH_SPEED)
-		dash_owns_velocity = false
-		if arena.run.level("dash_float") > 0: arena.grant_movement("float", 0.45, arena.run.combat_leader)
 	hurt_time = maxf(0.0, hurt_time-delta)
 	for i in actors.size():
 		var member: Dictionary = arena.run.members[actor_ids[i]]
 		actors[i].modulate = Color(1.0,0.45,0.45) if member.hurt_flash > 0.0 else Color(0.7,1,1) if arena.run.invulnerability_remaining(actor_ids[i]) > 0.5 else Color.WHITE
 	collision_mask = 1 if piercing or recovering else 3
+	delta = advance_dash_windup(delta,left,right)
+	if delta <= 0.0:
+		queue_redraw()
+		return 0.0
+	var was_dashing = dash_time > 0.0
+	dash_time = maxf(0.0, dash_time-delta)
+	if was_dashing and dash_time <= 0.0:
+		if dash_owns_velocity: velocity = velocity.limit_length(maxf(DASH_SPEED,dash_release_velocity.length()))
+		dash_owns_velocity = false
+		if arena.run.level("dash_float") > 0: arena.grant_movement("float", 0.45, arena.run.combat_leader)
 	if freeze_time > 0.0:
 		arena.board.advance(delta,left,right)
 		freeze_time = maxf(0.0,freeze_time-delta)
@@ -225,8 +272,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 	var speed_factor=arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() and not recovering else 1.0
 	if not recovering: speed_factor *= 1.0 + arena.run.node_passives.total("Speedup")
 	var travelled = 0.0
-	# Bound both ball travel and the fastest rotating paddle tip to < radius/3.
-	var steps = maxi(1, ceili(maxf(velocity.length()*speed_factor, 1500.0)*delta/3.0))
+	var steps := motion_steps(velocity,speed_factor,delta)
 	for step in steps:
 		var old = position
 		var previous_centers: Dictionary = {}
@@ -241,7 +287,9 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 				break
 			remember_path(position)
 			var collider = collision.get_collider()
-			if collider==arena.board.wall_collision.get_parent() and absf(collision.get_normal().x)>0.4 and arena.collectible_combat.enabled() and not recovering:
+			var normal: Vector2=collision.get_normal()
+			var on_wall: bool=collider==arena.board.wall_collision.get_parent()
+			if on_wall and absf(normal.x)>0.4 and arena.collectible_combat.enabled() and not recovering:
 				arena.run.buff_runtime.wall_contact("left" if collision.get_normal().x>0 else "right")
 			if arena.terrain!=null and not recovering: arena.terrain.body_collision(collider)
 			if collider.has_method("hit") and not collider.dead:
@@ -251,11 +299,16 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 					velocity = Vector2.ZERO
 					queue_redraw()
 					return travelled+old.distance_to(position)
-			velocity = velocity.bounce(collision.get_normal()) * (1.0 if arena.floating_active() else 0.98)
+			var speed_before := velocity.length()
+			if on_wall and not arena.floating_active():
+				velocity = surface_velocity(velocity,normal,.30,.22361)
+				remaining = velocity*(collision.get_remainder().length()/maxf(.001,speed_before))
+			else:
+				velocity = velocity.bounce(normal) * (1.0 if arena.floating_active() else 0.98)
+				remaining = collision.get_remainder().bounce(normal)
 			dash_owns_velocity = false
-			if absf(velocity.x) < 45.0:
+			if not on_wall and absf(velocity.x) < 45.0:
 				velocity.x += 65.0 if position.x < 280 else -65.0
-			remaining = collision.get_remainder().bounce(collision.get_normal())
 			if remaining.length() < 0.05:
 				break
 		resolve_paddles(left,right)
@@ -307,6 +360,13 @@ func apply_gravity(delta: float, recovering: bool) -> void:
 		velocity += downward.slide(normal)
 		return
 
+static func surface_velocity(incoming: Vector2, normal: Vector2, restitution: float, friction: float) -> Vector2:
+	var inward := -incoming.dot(normal)
+	if inward <= 0.0: return incoming
+	var rebound := inward*restitution if inward >= 24.0 else 0.0
+	# Cap the tangential impulse by the normal impulse. The squad has no spin state.
+	return incoming.slide(normal).move_toward(Vector2.ZERO,(inward+rebound)*friction)+normal*rebound
+
 func resolve_paddles(_left: bool, _right: bool) -> void:
 	# A catcher toss starts below the blades: cross their underside once.
 	if recovery_time > 0.0 and velocity.y < 0.0: return
@@ -323,40 +383,98 @@ func resolve_paddles(_left: bool, _right: bool) -> void:
 		var incoming = velocity.dot(hit.normal) < 0.0
 		if launch_cd <= 0.0 and arena.board.can_launch(side) and (incoming or velocity.y > -30):
 			arena.board.consume_stroke(side)
-			launch(side,hit.surface)
+			launch(side,hit.surface,hit.normal)
 		elif incoming:
-			# A resting or held blade catches the ball and lets it slide along
-			# the slope. Only a fresh stroke gives it an outward impulse.
-			velocity = velocity.slide(hit.normal)
+			# Preserve rolling along the blade at low approach speeds. Applying
+			# full impact friction here would pin a ball with no spin model.
+			var rolling: bool=velocity.dot(hit.normal)>-24.0 or arena.floating_active()
+			velocity = velocity.slide(hit.normal) if rolling else surface_velocity(velocity,hit.normal,.05477,.59161)
 			dash_owns_velocity = false
 
-func launch(side: int, contact_point: Vector2=Vector2.INF) -> void:
+func launch(side: int, contact_point: Vector2=Vector2.INF, contact_normal: Vector2=Vector2.ZERO) -> void:
 	launch_cd = 0.28
-	dash_owns_velocity = false
+	dash_cd = 0.0
+	clear_dash_motion()
 	var point=contact_point
 	if not point.is_finite():
 		point=arena.board.map_point(arena.board.PIVOTS[side])+Vector2(48 if side==0 else -48,12).rotated(arena.board.angles[side])
-	velocity = arena.board.launch_velocity(side,point,velocity)
+	velocity = arena.board.launch_velocity(side,point,velocity,contact_normal)
+	motion_visual.begin_launch(position)
 	launch_speed = velocity.length()
 	arena.paddle_launched(velocity.normalized())
+
+static func motion_steps(motion: Vector2, speed_scale: float, delta: float) -> int:
+	# Bound both ball travel and the fastest rotating paddle tip to < radius/3.
+	return maxi(1,ceili(maxf(motion.length()*speed_scale,1500.0)*delta/3.0))
+
+func paddle_preview() -> Dictionary:
+	const LOOK_AHEAD := 0.085
+	if freeze_time>0.0 or recovery_time>0.0 or dash_windup>0.0 or launch_cd>LOOK_AHEAD or velocity.y < -12.0: return {}
+	var board: Node2D=arena.board
+	var pivot: Vector2=board.map_point(board.PIVOTS[0])
+	if position.y<pivot.y-87.0 or position.y>pivot.y+22.0: return {}
+	var strokes := [false,false]
+	for side in 2:
+		strokes[side]=board.can_launch(side) if board.rising[side] else not board.held_last[side] and absf(board.angles[side])<board.RAISE_ANGLE-0.0001
+	if not strokes.has(true): return {}
+	var ball_position := position
+	var incoming := velocity
+	var frame_time := 1.0/Engine.physics_ticks_per_second
+	var gravity_step: float=0.0 if arena.floating_active() else gravity*frame_time
+	var speed_scale: float=arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() else 1.0
+	speed_scale*=1.0+arena.run.node_passives.total("Speedup")
+	var angle_time := 0.0
+	var cooldown: float = launch_cd
+	for frame in ceili(LOOK_AHEAD/frame_time):
+		cooldown=maxf(0.0,cooldown-frame_time)
+		incoming.y+=gravity_step
+		incoming=incoming.limit_length(1000.0)
+		var steps := motion_steps(incoming,speed_scale,frame_time)
+		var step_time := frame_time/steps
+		for step in steps:
+			var elapsed := angle_time+step_time
+			var next_position := ball_position+incoming*speed_scale*step_time
+			for side in 2:
+				if not strokes[side]: continue
+				if absf(board.predict_raise_angle(side,angle_time))>=board.RAISE_ANGLE-0.0001:
+					strokes[side]=false
+					continue
+				if cooldown>0.0: continue
+				var angle: float=board.predict_raise_angle(side,elapsed)
+				var hit_position := ball_position
+				var hit: Dictionary=board.contact(hit_position,radius,side,angle)
+				if hit.is_empty():
+					hit_position=next_position
+					hit=board.contact(hit_position,radius,side,angle)
+				if hit.is_empty() or hit.normal.y>-0.05: continue
+				var approach: Vector2=get_parent().global_transform.basis_xform(hit_position-position)
+				if test_move(global_transform,approach): return {}
+				var shot: Vector2=board.launch_velocity(side,hit.surface,incoming,hit.normal,angle)
+				var hinge: Vector2=board.map_point(board.PIVOTS[side])
+				var marker: Vector2=hinge+(hit.surface-hinge).rotated(board.angles[side]-angle)
+				return {"side":side,"point":hit.surface,"origin":hit.point,"marker":marker,"start_velocity":shot}
+			if not strokes.has(true): return {}
+			ball_position=next_position
+			angle_time=elapsed
+	return {}
 
 func _draw() -> void:
 	if arena == null:
 		return
+	draw_set_transform(actor_layer.position)
 	var color = Color("8eeed1") if not arena.piercing_active() else Color("c5a2ff")
 	draw_arc(Vector2.ZERO, radius+3, 0, TAU, 24, Color(color, 0.7), 2)
 	if arena.invulnerable > 0.0:
 		draw_arc(Vector2.ZERO, radius+7, 0, TAU, 24, Color(0.7, 0.9, 1, 0.4), 2)
-	if dash_time > 0.0:
-		for i in 4:
-			draw_line(-velocity.normalized()*(18+i*9),-velocity.normalized()*(28+i*9),Color(0.7,0.95,1,0.75-i*0.15),3)
 	if arena.floating_active():
 		draw_arc(Vector2.ZERO,radius+9,0,TAU,20,Color(0.45,1.0,0.65,0.7),2)
 	for i in actor_ids.size():
 		if arena.run.shield_total(actor_ids[i]) > 0.0:
 			draw_arc(member_position(actor_ids[i])-position,radius+9,0,TAU,32,Color(0.5,0.85,1.0,0.65),2)
+	draw_set_transform(Vector2.ZERO)
 
 func remember_path(point: Vector2) -> void:
+	motion_visual.sample(point,dash_time>0.0)
 	if not trail.is_empty() and trail[0].distance_to(point) > 120.0: trail.clear()
 	if trail.is_empty() or trail[0].distance_to(point) >= 0.5: trail.push_front(point)
 	var length = 0.0

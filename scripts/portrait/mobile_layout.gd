@@ -52,6 +52,32 @@ static func page(node: Control, expand: bool) -> void:
 		full(node); node.offset_top=64; node.offset_bottom=-112
 	else: vertical(node,1280,0.5)
 
+static func field_transform(original: Transform2D, extent: Vector2, container_scale: float, protected_points: PackedVector2Array, arena_origin: Vector2, native_frame: Rect2) -> Transform2D:
+	# Fit the camera rather than the physics bodies. Keep a left HUD gutter.
+	var zoom=1.0
+	var art=Rect2()
+	if native_frame.has_area():
+		art=Rect2(original*(native_frame.position+arena_origin),native_frame.size*original.get_scale())
+		zoom=maxf(zoom,maxf(extent.x/art.size.x,extent.y/art.size.y))
+	var offset=extent.x*0.5*(1-zoom)
+	if not protected_points.is_empty():
+		var minimum=INF; var maximum=-INF
+		for point in protected_points:
+			var x=(original*(point+arena_origin)).x
+			minimum=minf(minimum,x); maximum=maxf(maximum,x)
+		var left=70.0/container_scale
+		var right=extent.x-16.0/container_scale
+		zoom=minf(zoom,(right-left)/maxf(1.0,maximum-minimum))
+		offset=clampf(extent.x*0.5*(1-zoom),left-zoom*minimum,right-zoom*maximum)
+	var vertical=0.0
+	if art.has_area():
+		if art.size.y*zoom>=extent.y-0.01:
+			vertical=clampf(0,extent.y-art.end.y*zoom,-art.position.y*zoom)
+		else:
+			# Preserve all playable walls even for unusually small artwork.
+			vertical=(extent.y-art.size.y*zoom)*0.5-art.position.y*zoom
+	return Transform2D(0,Vector2.ONE*zoom,0,Vector2(offset,vertical))*original
+
 static func field(container: SubViewportContainer, owner: Control, viewport: SubViewport, protected_points: PackedVector2Array=PackedVector2Array(), arena_origin: Vector2=Vector2.ZERO, native_frame: Rect2=Rect2()) -> void:
 	var original: Transform2D=viewport.get_meta("field_base_transform",viewport.canvas_transform)
 	viewport.set_meta("field_base_transform",original)
@@ -61,35 +87,10 @@ static func field(container: SubViewportContainer, owner: Control, viewport: Sub
 	var resize=func():
 		# Screen length never changes the camera or the playable board. The
 		# surrounding UI frame owns any space beyond the authored composition.
-		var height=796
-		container.size=Vector2(448,height)
-		viewport.size=Vector2i(448,height)
-		# Reserve a real left HUD gutter. The former tall-screen cover zoom could
-		# place the playable polygon beneath the buff portraits. Fit the camera,
-		# never the physics bodies; touch conversion uses this same transform.
-		var zoom=1.0
-		var art=Rect2()
-		if native_frame.has_area():
-			art=Rect2(original*(native_frame.position+arena_origin),native_frame.size*original.get_scale())
-			zoom=maxf(zoom,maxf(448.0/art.size.x,float(height)/art.size.y))
-		var offset=224*(1-zoom)
-		if not protected_points.is_empty():
-			var minimum=INF; var maximum=-INF
-			for point in protected_points:
-				var x=(original*(point+arena_origin)).x
-				minimum=minf(minimum,x); maximum=maxf(maximum,x)
-			var left=70.0/container.scale.x
-			var right=448.0-16.0/container.scale.x
-			zoom=minf(zoom,(right-left)/maxf(1.0,maximum-minimum))
-			offset=clampf(224*(1-zoom),left-zoom*minimum,right-zoom*maximum)
-		var vertical=0.0
-		if art.has_area():
-			if art.size.y*zoom>=height-0.01:
-				vertical=clampf(0,float(height)-art.end.y*zoom,-art.position.y*zoom)
-			else:
-				# Preserve all playable walls even for unusually small artwork.
-				vertical=(height-art.size.y*zoom)*0.5-art.position.y*zoom
-		viewport.canvas_transform=Transform2D(0,Vector2.ONE*zoom,0,Vector2(offset,vertical))*original
+		var extent=Vector2(448,796)
+		container.size=extent
+		viewport.size=Vector2i(extent)
+		viewport.canvas_transform=field_transform(original,extent,container.scale.x,protected_points,arena_origin,native_frame)
 	owner.resized.connect(resize)
 	if not container.has_meta("field_resize_callback"):
 		container.tree_exiting.connect(func():
