@@ -22,6 +22,8 @@ var sprites: Array[Sprite2D] = []
 var held_last = [false, false]
 var swing_left = [0.0, 0.0]
 var auxiliary_swing_left = [0.0, 0.0]
+var stroke_delay := 0.0
+var stroke_cooldowns := [0.0, 0.0]
 var rising = [false, false]
 var length_factor = 0.95
 var wall_collision: CollisionPolygon2D
@@ -76,9 +78,11 @@ func setup(owner_arena: Node2D) -> void:
 func advance(delta: float, left: bool, right: bool) -> void:
 	for side in 2:
 		var held = left if side == 0 else right
+		stroke_cooldowns[side] = maxf(0.0,stroke_cooldowns[side]-delta)
 		# A held button never creates another stroke. Only a new press can fire.
-		if held and not held_last[side] and not rising[side] and absf(angles[side]) < RAISE_ANGLE-.0001:
+		if held and not held_last[side] and not rising[side] and stroke_cooldowns[side]<=0.0 and absf(angles[side]) < RAISE_ANGLE-.0001:
 			rising[side] = true
+			stroke_cooldowns[side] = stroke_delay
 			swing_left[side] = 1.0
 			auxiliary_swing_left[side] = 1.0
 			# Both blades can be commanded on the same frame by one touch.

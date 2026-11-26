@@ -17,6 +17,7 @@ const ESCAPE_ANGLES := [0.0,15.0,-15.0,30.0,-30.0,45.0,-45.0,60.0,-60.0,75.0,-75
 		90.0,-90.0,105.0,-105.0,120.0,-120.0,135.0,-135.0,150.0,-150.0,165.0,-165.0,180.0]
 var arena: Node2D
 var radius = 12.0
+var size_multiplier := 1.0
 var gravity = 640.0
 var launch_cd = 0.0
 var launch_speed := 0.0
@@ -60,6 +61,7 @@ func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	var collider = CollisionShape2D.new()
 	var circle = CircleShape2D.new()
+	radius *= size_multiplier
 	circle.radius = radius
 	collider.shape = circle
 	add_child(collider)
@@ -67,11 +69,11 @@ func _ready() -> void:
 	add_child(actor_layer)
 	z_index = 6
 
-func set_party(party: Array, leader: String) -> void:
+func set_party(party: Array, leader: String, preserve_order: bool = false) -> void:
 	# Removing a caster cancels only that caster's hold; a simultaneous witch or
 	# fist PF keeps its own timer and the original incoming velocity snapshot.
 	for owner in skill_holds.keys():
-		if not party.has(owner.trim_prefix("fist:")): skill_holds.erase(owner)
+		if owner != "contract" and not party.has(owner.trim_prefix("fist:")): skill_holds.erase(owner)
 	if freeze_time > 0.0:
 		freeze_time = 0.0
 		for remaining in skill_holds.values(): freeze_time = maxf(freeze_time, float(remaining))
@@ -79,17 +81,19 @@ func set_party(party: Array, leader: String) -> void:
 	var previous: Dictionary = {}
 	for i in actor_ids.size(): previous[actor_ids[i]]=actors[i]
 	actors.clear()
-	actor_ids = [leader] if party.has(leader) else []
-	for id in party:
-		if id != leader:
-			actor_ids.append(id)
+	if preserve_order:
+		actor_ids = party.duplicate()
+	else:
+		actor_ids = [leader] if party.has(leader) else []
+		for id in party:
+			if id != leader: actor_ids.append(id)
 	for id in actor_ids:
 		var sprite: AnimatedSprite2D = previous.get(id)
 		if sprite == null:
 			sprite = Art.actor(id,2.7 if id == leader else 2.2)
 			actor_layer.add_child(sprite)
 		else: previous.erase(id)
-		sprite.scale = Vector2.ONE*(2.7 if id == leader else 2.2)
+		sprite.scale = Vector2.ONE*(2.7 if id == leader else 2.2)*size_multiplier
 		actors.append(sprite)
 		if freeze_time > 0.0 and not skill_holds.has(id) and not skill_holds.has("fist:"+id): sprite.pause()
 	for sprite in previous.values(): sprite.queue_free()
@@ -186,6 +190,14 @@ func hold_for_skill(duration: float, owner: String = "dimension_witch", hold_key
 	for i in actors.size():
 		if actor_ids[i] != owner: actors[i].pause()
 	skill_animations[owner] = duration
+
+func hold_for_contract(duration: float, discard_velocity: bool = false) -> void:
+	if freeze_time <= 0.0: frozen_velocity = velocity
+	if discard_velocity: frozen_velocity = Vector2.ZERO
+	skill_holds["contract"] = maxf(float(skill_holds.get("contract",0.0)), duration)
+	freeze_time = maxf(freeze_time, duration)
+	velocity = Vector2.ZERO
+	clear_dash_motion()
 
 func finish_fist(owner: String, recoil: Vector2) -> void:
 	if recovery_time > 0.0: return
@@ -327,8 +339,9 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 			if arena.terrain!=null and not recovering: arena.terrain.body_collision(collider)
 			if collider.has_method("hit") and not collider.dead:
 				touched_enemy = collider
-				arena.release_direct_contact_if_clear(collider,arena.run.combat_leader,start)
-				arena.natural_contact(collider,"",normal,arena.to_local(collision.get_position()),remaining.normalized())
+				var leading_hero: String = actor_ids[0] if not actor_ids.is_empty() else arena.run.combat_leader
+				arena.release_direct_contact_if_clear(collider,leading_hero,start)
+				arena.natural_contact(collider,leading_hero,normal,arena.to_local(collision.get_position()),remaining.normalized())
 				if freeze_time > 0.0:
 					frozen_velocity = frozen_velocity.bounce(collision.get_normal())
 					velocity = Vector2.ZERO
@@ -560,7 +573,8 @@ func paddle_preview() -> Dictionary:
 	if position.y<pivot.y-87.0 or position.y>pivot.y+22.0: return {}
 	var strokes := [false,false]
 	for side in 2:
-		strokes[side]=board.can_launch(side) if board.rising[side] else not board.held_last[side] and absf(board.angles[side])<board.RAISE_ANGLE-0.0001
+		strokes[side]=board.can_launch(side) if board.rising[side] else (not board.held_last[side]
+			and board.stroke_cooldowns[side]<=0.0 and absf(board.angles[side])<board.RAISE_ANGLE-0.0001)
 	if not strokes.has(true): return {}
 	var ball_position := position
 	var incoming := velocity
@@ -618,14 +632,14 @@ func _draw() -> void:
 		return
 	draw_set_transform(actor_layer.position)
 	var color = Color("8eeed1") if not arena.piercing_active() else Color("c5a2ff")
-	draw_arc(Vector2.ZERO, radius+3, 0, TAU, 24, Color(color, 0.7), 2)
+	draw_arc(Vector2.ZERO, radius+3.0*size_multiplier, 0, TAU, 24, Color(color, 0.7), 2)
 	if arena.invulnerable > 0.0:
-		draw_arc(Vector2.ZERO, radius+7, 0, TAU, 24, Color(0.7, 0.9, 1, 0.4), 2)
+		draw_arc(Vector2.ZERO, radius+7.0*size_multiplier, 0, TAU, 24, Color(0.7, 0.9, 1, 0.4), 2)
 	if arena.floating_active():
-		draw_arc(Vector2.ZERO,radius+9,0,TAU,20,Color(0.45,1.0,0.65,0.7),2)
+		draw_arc(Vector2.ZERO,radius+9.0*size_multiplier,0,TAU,20,Color(0.45,1.0,0.65,0.7),2)
 	for i in actor_ids.size():
 		if arena.run.shield_total(actor_ids[i]) > 0.0:
-			draw_arc(member_position(actor_ids[i])-position,radius+9,0,TAU,32,Color(0.5,0.85,1.0,0.65),2)
+			draw_arc(member_position(actor_ids[i])-position,radius+9.0*size_multiplier,0,TAU,32,Color(0.5,0.85,1.0,0.65),2)
 	draw_set_transform(Vector2.ZERO)
 
 func remember_path(point: Vector2) -> void:

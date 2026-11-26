@@ -58,11 +58,11 @@ static func award(state: Dictionary, key: String, kind: String, earned_gold: int
 	if str(state.active_battle.get("key",""))==key: state.active_battle={}
 	return receipt.duplicate(true)
 
-static func consume_growth(state: Dictionary, kind: String, expected_level: int=-1) -> Dictionary:
+static func consume_growth(state: Dictionary, kind: String, expected_level: int=-1, budget_gain: int=COST_GAIN) -> Dictionary:
 	if kind not in ["capacity","members"] or state.pending_growth.is_empty(): return {}
 	var growth: Dictionary=state.pending_growth[0]
 	if expected_level>=0 and expected_level!=int(growth.level): return {}
-	var chosen={"level":int(growth.level),"source_key":str(growth.source_key),"kind":kind,"amount":COST_GAIN if kind=="capacity" else MEMBER_GAIN}
+	var chosen={"level":int(growth.level),"source_key":str(growth.source_key),"kind":kind,"amount":budget_gain if kind=="capacity" else MEMBER_GAIN}
 	state.pending_growth.pop_front()
 	state.growth_choices.append(chosen)
 	return chosen.duplicate(true)
@@ -78,7 +78,7 @@ static func _strings(values: Variant) -> bool:
 		seen[value]=true
 	return true
 
-static func valid_state(value: Variant) -> bool:
+static func valid_state(value: Variant, budget_gain: int=COST_GAIN) -> bool:
 	if not value is Dictionary: return false
 	for key in STATE_KEYS:
 		if not value.has(key): return false
@@ -135,7 +135,7 @@ static func valid_state(value: Variant) -> bool:
 			previous_level=level
 	for choice in value.growth_choices:
 		if choice.get("kind") not in ["capacity","members"] or not _whole(choice.get("amount")): return false
-		if int(choice.amount)!=(COST_GAIN if choice.kind=="capacity" else MEMBER_GAIN): return false
+		if int(choice.amount)!=(budget_gain if choice.kind=="capacity" else MEMBER_GAIN): return false
 	if chosen_levels.size()!=reached_level-1: return false
 	# Choices consume the queue from its front, so pending levels always follow
 	# the last applied level; malformed reordering must not grant a second choice.
@@ -147,6 +147,7 @@ static func valid_state(value: Variant) -> bool:
 		if not XP_BY_KIND.has(active.get("kind")): return false
 		for field in ["gold_before","gold_earned","gold_spent"]:
 			if not _whole(active.get(field)): return false
+		if active.has("opening_hp_paid") and not active.opening_hp_paid is bool: return false
 		if active.has("character_participants") and not CharacterProgression.valid_participants(active.character_participants): return false
 	return true
 
@@ -159,9 +160,9 @@ static func _valid_collectibles(entries: Variant) -> bool:
 		if not (amount is int or amount is float) or not is_finite(float(amount)) or float(amount)<=0.0: return false
 	return true
 
-static func restore(value: Dictionary) -> Dictionary:
+static func restore(value: Dictionary, budget_gain: int=COST_GAIN) -> Dictionary:
 	if value.is_empty(): return fresh()
-	if not valid_state(value): return {}
+	if not valid_state(value,budget_gain): return {}
 	var result={}
 	for key in STATE_KEYS: result[key]=value[key]
 	return result.duplicate(true)
