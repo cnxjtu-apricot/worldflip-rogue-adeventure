@@ -42,7 +42,7 @@ func set_party(party: Array, leader: String) -> void:
 	# Removing a caster cancels only that caster's hold; a simultaneous witch or
 	# fist PF keeps its own timer and the original incoming velocity snapshot.
 	for owner in skill_holds.keys():
-		if not party.has(owner): skill_holds.erase(owner)
+		if not party.has(owner.trim_prefix("fist:")): skill_holds.erase(owner)
 	if freeze_time > 0.0:
 		freeze_time = 0.0
 		for remaining in skill_holds.values(): freeze_time = maxf(freeze_time, float(remaining))
@@ -62,7 +62,7 @@ func set_party(party: Array, leader: String) -> void:
 		else: previous.erase(id)
 		sprite.scale = Vector2.ONE*(2.7 if id == leader else 2.2)
 		actors.append(sprite)
-		if freeze_time > 0.0 and not skill_holds.has(id): sprite.pause()
+		if freeze_time > 0.0 and not skill_holds.has(id) and not skill_holds.has("fist:"+id): sprite.pause()
 	for sprite in previous.values(): sprite.queue_free()
 	for id in skill_hidden.keys():
 		if not party.has(id): skill_hidden.erase(id)
@@ -139,11 +139,12 @@ func clear_motion_state() -> void:
 	trail.clear()
 	for actor in actors: actor.position = Vector2.ZERO
 
-func hold_for_skill(duration: float, owner: String = "dimension_witch") -> void:
+func hold_for_skill(duration: float, owner: String = "dimension_witch", hold_key: String = "") -> void:
 	if freeze_time <= 0.0:
 		frozen_velocity = velocity
 		skill_holds.clear()
-	skill_holds[owner] = maxf(float(skill_holds.get(owner, 0.0)), duration)
+	var key := owner if hold_key.is_empty() else hold_key
+	skill_holds[key] = maxf(float(skill_holds.get(key, 0.0)), duration)
 	freeze_time = maxf(freeze_time, duration)
 	velocity = Vector2.ZERO
 	dash_time = 0.0
@@ -151,6 +152,17 @@ func hold_for_skill(duration: float, owner: String = "dimension_witch") -> void:
 	for i in actors.size():
 		if actor_ids[i] != owner: actors[i].pause()
 	skill_animations[owner] = duration
+
+func finish_fist(owner: String, recoil: Vector2) -> void:
+	if recovery_time > 0.0: return
+	skill_holds.erase("fist:"+owner)
+	freeze_time = 0.0
+	for remaining in skill_holds.values():
+		freeze_time = maxf(freeze_time,float(remaining))
+	frozen_velocity = recoil
+	if freeze_time <= 0.0:
+		velocity = recoil
+		for actor in actors: actor.play()
 
 func dash(target: Vector2) -> bool:
 	if arena.terrain!=null and arena.terrain.dash_locked>0: return false
@@ -184,7 +196,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 	hurt_time = maxf(0.0, hurt_time-delta)
 	for i in actors.size():
 		var member: Dictionary = arena.run.members[actor_ids[i]]
-		actors[i].modulate = Color(1.0,0.45,0.45) if member.hurt_flash > 0.0 else Color(0.7,1,1) if member.invulnerable > 0.5 else Color.WHITE
+		actors[i].modulate = Color(1.0,0.45,0.45) if member.hurt_flash > 0.0 else Color(0.7,1,1) if arena.run.invulnerability_remaining(actor_ids[i]) > 0.5 else Color.WHITE
 	collision_mask = 1 if piercing or recovering else 3
 	if freeze_time > 0.0:
 		arena.board.advance(delta,left,right)
@@ -231,7 +243,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 				arena.run.buff_runtime.wall_contact("left" if collision.get_normal().x>0 else "right")
 			if arena.terrain!=null and not recovering: arena.terrain.body_collision(collider)
 			if collider.has_method("hit") and not collider.dead:
-				arena.natural_contact(collider)
+				arena.natural_contact(collider,"",collision.get_normal(),arena.to_local(collision.get_position()))
 				if freeze_time > 0.0:
 					frozen_velocity = frozen_velocity.bounce(collision.get_normal())
 					velocity = Vector2.ZERO
