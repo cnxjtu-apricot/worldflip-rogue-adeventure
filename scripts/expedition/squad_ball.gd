@@ -10,6 +10,11 @@ const DASH_INHERITANCE := 0.2
 const DASH_TRAVEL_WINDOW := 0.12
 const FLOAT_CRUISE_SPEED := DASH_SPEED*0.7
 const FLOAT_DASH_FADE := 0.28
+const WALL_RELEASE_SECONDS := 0.24
+const WALL_RELEASE_SPEED := 190.0
+const WALL_BLOCKER_LIMIT := 0.65
+const ESCAPE_ANGLES := [0.0,15.0,-15.0,30.0,-30.0,45.0,-45.0,60.0,-60.0,75.0,-75.0,
+		90.0,-90.0,105.0,-105.0,120.0,-120.0,135.0,-135.0,150.0,-150.0,165.0,-165.0,180.0]
 var arena: Node2D
 var radius = 12.0
 var gravity = 640.0
@@ -26,7 +31,13 @@ var skill_hidden: Dictionary = {}
 var skill_holds: Dictionary = {}
 var min_observed_x = INF
 var max_observed_x = -INF
+var direct_contact_clock := 0.0
 var stalled_hinge_time := 0.0
+var stalled_wall_time := 0.0
+var wall_stall_origin := Vector2.ZERO
+var wall_stall_enemy: PhysicsBody2D
+var wall_release_enemy: PhysicsBody2D
+var wall_release_time := 0.0
 var dash_cd = 0.0
 var dash_time = 0.0
 var dash_windup := 0.0
@@ -147,6 +158,9 @@ func clear_motion_state() -> void:
 	motion_visual.reset()
 	recovery_time = 0.0
 	stalled_hinge_time = 0.0
+	stalled_wall_time = 0.0
+	wall_stall_enemy = null
+	clear_wall_release()
 	clear_dash_motion()
 	freeze_time = 0.0
 	frozen_velocity = Vector2.ZERO
@@ -248,6 +262,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 	collision_mask = 1 if piercing or recovering else 3
 	delta = advance_dash_windup(delta,left,right)
 	if delta <= 0.0:
+		stalled_wall_time = 0.0
 		queue_redraw()
 		return 0.0
 	var was_dashing = dash_time > 0.0
@@ -258,6 +273,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 		dash_owns_velocity = false
 		if arena.run.level("dash_float") > 0: arena.grant_movement("float", 0.45, arena.run.combat_leader)
 	if freeze_time > 0.0:
+		stalled_wall_time = 0.0
 		arena.board.advance(delta,left,right)
 		freeze_time = maxf(0.0,freeze_time-delta)
 		for owner in skill_holds.keys():
@@ -273,6 +289,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 		queue_redraw()
 		return 0.0
 	var floating: bool = not recovering and arena.floating_active()
+	if not recovering: direct_contact_clock += delta
 	apply_gravity(delta,recovering)
 	if not recovering and arena.terrain!=null: arena.terrain.modify_velocity(delta)
 	if recovering or floating: stalled_hinge_time = 0.0
@@ -284,6 +301,8 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 		dash_fade_remaining = maxf(0.0,dash_fade_remaining-dash_end_step)
 	var speed_factor := travel_speed_factor(recovering or floating)
 	var travelled = 0.0
+	var touched_wall := false
+	var touched_enemy: PhysicsBody2D
 	var steps := motion_steps(velocity,speed_factor,delta)
 	for step in steps:
 		var old = position
@@ -294,6 +313,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 		resolve_paddles(left,right)
 		var remaining = velocity * speed_factor * delta / float(steps)
 		for bounce in 4:
+			var start := position
 			var collision = move_and_collide(remaining)
 			if collision == null:
 				break
@@ -301,11 +321,14 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 			var collider = collision.get_collider()
 			var normal: Vector2=collision.get_normal()
 			var on_wall: bool=collider==arena.board.wall_collision.get_parent()
+			if on_wall: touched_wall = true
 			if on_wall and absf(normal.x)>0.4 and arena.collectible_combat.enabled() and not recovering:
 				arena.run.buff_runtime.wall_contact("left" if collision.get_normal().x>0 else "right")
 			if arena.terrain!=null and not recovering: arena.terrain.body_collision(collider)
 			if collider.has_method("hit") and not collider.dead:
-				arena.natural_contact(collider,"",collision.get_normal(),arena.to_local(collision.get_position()))
+				touched_enemy = collider
+				arena.release_direct_contact_if_clear(collider,arena.run.combat_leader,start)
+				arena.natural_contact(collider,"",normal,arena.to_local(collision.get_position()),remaining.normalized())
 				if freeze_time > 0.0:
 					frozen_velocity = frozen_velocity.bounce(collision.get_normal())
 					velocity = Vector2.ZERO
@@ -343,6 +366,11 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 			arena.fall_rescue()
 			if not arena.run.living().is_empty(): recover_from_fall()
 			return 0.0
+	update_wall_release(delta)
+	if recovering or was_dashing or is_instance_valid(wall_release_enemy):
+		stalled_wall_time = 0.0
+	else:
+		release_stalled_wall(delta,touched_wall,touched_enemy)
 	for i in actors.size():
 		actors[i].z_index = -i
 		var id: String = actor_ids[i]
@@ -377,6 +405,91 @@ func release_stalled_hinge(delta: float) -> void:
 	# through normal collision sweeps without granting a launch or dash reset.
 	velocity = Vector2(inward*155.0,-175.0)
 	stalled_hinge_time = 0.0
+
+func release_stalled_wall(delta: float, touched_wall: bool, touched_enemy: PhysicsBody2D) -> void:
+	# Tiny repeated bounces may have substantial speed without leaving a pocket.
+	if position.distance_squared_to(wall_stall_origin) > 8.0*8.0:
+		stalled_wall_time = 0.0
+	if stalled_wall_time == 0.0:
+		if not touched_wall and not is_instance_valid(touched_enemy): return
+		wall_stall_origin = position
+		wall_stall_enemy = null
+	if is_instance_valid(touched_enemy): wall_stall_enemy = touched_enemy
+	stalled_wall_time += delta
+	if stalled_wall_time < WALL_RELEASE_SECONDS: return
+	stalled_wall_time = 0.0
+	if not touched_wall and not has_wall_nearby(): return
+	var direction := wall_escape_heading()
+	if direction.is_zero_approx() and is_instance_valid(wall_stall_enemy) and not wall_stall_enemy.dead:
+		# The wall and a single enemy can close off every solid exit. Ignore only
+		# that body until clear, while the regular member sweep keeps contact damage.
+		add_collision_exception_with(wall_stall_enemy)
+		direction = wall_escape_heading(wall_stall_enemy)
+		if direction.is_zero_approx():
+			remove_collision_exception_with(wall_stall_enemy)
+		else:
+			wall_release_enemy = wall_stall_enemy
+			wall_release_time = WALL_BLOCKER_LIMIT
+	if not direction.is_zero_approx():
+		var speed := velocity.length() if arena.floating_active() else WALL_RELEASE_SPEED
+		velocity = direction*speed
+
+func has_wall_nearby() -> bool:
+	var hit := KinematicCollision2D.new()
+	var wall: Node = arena.board.wall_collision.get_parent()
+	var basis: Transform2D = get_parent().global_transform
+	# An enemy already grazing the squad could hide the wall in this short probe.
+	var previous_mask := collision_mask
+	collision_mask = 1
+	var nearby := false
+	for i in 8:
+		var direction := Vector2.RIGHT.rotated(i*PI/4.0)
+		if test_move(global_transform,basis.basis_xform(direction*2.0),hit) and hit.get_collider() == wall:
+			nearby = true
+			break
+	collision_mask = previous_mask
+	return nearby
+
+func member_near_wall(point: Vector2) -> bool:
+	var wall: CollisionPolygon2D = arena.board.wall_collision
+	var center := wall.to_local(arena.to_global(point))
+	var edges := wall.polygon
+	var reach_squared := pow(radius+2.0,2)
+	for i in edges.size():
+		var edge := Geometry2D.get_closest_point_to_segment(center,edges[i],edges[(i+1)%edges.size()])
+		if center.distance_squared_to(edge) <= reach_squared: return true
+	return false
+
+func wall_escape_heading(blocker: PhysicsBody2D = null) -> Vector2:
+	var inward := position.direction_to(Vector2(280,300))
+	var basis: Transform2D = get_parent().global_transform
+	var best := Vector2.ZERO
+	var shortest := INF
+	for angle: float in ESCAPE_ANGLES:
+		var direction := inward.rotated(deg_to_rad(angle))
+		var distance: float = radius*2.0
+		if blocker != null:
+			var offset: Vector2 = blocker.position-position
+			var along := offset.dot(direction)
+			var clearance: float = blocker.radius+radius+2.0
+			var exit := along+sqrt(maxf(0.0,clearance*clearance-offset.length_squared()+along*along))
+			distance = maxf(distance,exit+4.0)
+		if distance >= shortest or test_move(global_transform,basis.basis_xform(direction*distance)): continue
+		best = direction
+		shortest = distance
+	return best
+
+func update_wall_release(delta: float) -> void:
+	if not is_instance_valid(wall_release_enemy): return
+	wall_release_time -= delta
+	var clearance: float = wall_release_enemy.radius+radius+1.5
+	if wall_release_enemy.dead or wall_release_time <= 0.0 or position.distance_squared_to(wall_release_enemy.position) > clearance*clearance:
+		clear_wall_release()
+
+func clear_wall_release() -> void:
+	if is_instance_valid(wall_release_enemy): remove_collision_exception_with(wall_release_enemy)
+	wall_release_enemy = null
+	wall_release_time = 0.0
 
 static func float_cruise(motion: Vector2, blend: float = 1.0) -> Vector2:
 	var heading := Vector2.UP if motion.is_zero_approx() else motion.normalized()
