@@ -48,6 +48,8 @@ static func award(state: Dictionary, key: String, kind: String, earned_gold: int
 		"world":str(context.get("world","")),"node":str(context.get("node","")),
 		"elapsed":float(context.get("elapsed",0.0))
 	}
+	var collectibles: Array=context.get("collectibles",[])
+	if not collectibles.is_empty(): receipt.collectibles=collectibles.duplicate(true)
 	state.receipts[key]=receipt
 	state.receipt_order.append(key)
 	state.unseen_receipts.append(key)
@@ -98,6 +100,7 @@ static func valid_state(value: Variant) -> bool:
 			if not _whole(receipt.get(field)): return false
 		if not _whole(receipt.get("gold_delta"),-9007199254740991): return false
 		if not receipt.get("world") is String or not receipt.get("node") is String: return false
+		if not _valid_collectibles(receipt.get("collectibles",[])): return false
 		if not (receipt.get("elapsed") is int or receipt.get("elapsed") is float) or not is_finite(float(receipt.elapsed)) or float(receipt.elapsed)<0: return false
 		if int(receipt.gold_delta)!=int(receipt.gold)-int(receipt.gold_spent) or int(receipt.gold_after)-int(receipt.gold_before)!=int(receipt.gold_delta): return false
 		if int(receipt.xp)!=xp_for(str(receipt.kind)) or int(receipt.level_before)!=running_level or int(receipt.xp_before)!=running_xp: return false
@@ -141,6 +144,15 @@ static func valid_state(value: Variant) -> bool:
 		if not XP_BY_KIND.has(active.get("kind")): return false
 		for field in ["gold_before","gold_earned","gold_spent"]:
 			if not _whole(active.get(field)): return false
+	return true
+
+static func _valid_collectibles(entries: Variant) -> bool:
+	if not entries is Array: return false
+	for row in entries:
+		if not row is Dictionary or not row.get("id") is String or not row.id.begins_with("WF-") or row.id.length()!=10: return false
+		if row.get("effect","") not in ["gold","heal","charge","sealed","escrow_gold"] or not row.get("recipient") is String: return false
+		var amount: Variant=row.get("amount")
+		if not (amount is int or amount is float) or not is_finite(float(amount)) or float(amount)<=0.0: return false
 	return true
 
 static func restore(value: Dictionary) -> Dictionary:

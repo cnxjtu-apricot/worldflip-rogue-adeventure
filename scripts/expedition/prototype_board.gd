@@ -15,6 +15,7 @@ var arena: Node2D
 var sprites: Array[Sprite2D] = []
 var held_last = [false, false]
 var swing_left = [0.0, 0.0]
+var auxiliary_swing_left = [0.0, 0.0]
 var length_factor = 0.95
 var wall_collision: CollisionPolygon2D
 
@@ -59,9 +60,15 @@ func advance(delta: float, left: bool, right: bool) -> void:
 	for side in 2:
 		var held = left if side == 0 else right
 		# A held button never creates another stroke. Only a new press can fire.
-		if held and not held_last[side]: swing_left[side] = 0.085
-		else: swing_left[side] = maxf(0.0, swing_left[side]-delta)
-		if not held: swing_left[side] = 0.0
+		if held and not held_last[side]:
+			swing_left[side] = 0.085
+			auxiliary_swing_left[side] = swing_left[side]
+		elif held:
+			swing_left[side] = maxf(0.0,swing_left[side]-delta)
+			auxiliary_swing_left[side] = maxf(0.0,auxiliary_swing_left[side]-delta)
+		else:
+			swing_left[side] = 0.0
+			auxiliary_swing_left[side] = 0.0
 		held_last[side] = held
 		var target = (-RAISE_ANGLE if side == 0 else RAISE_ANGLE) if held else 0.0
 		angles[side] = move_toward(angles[side], target, delta*RAISE_ANGLE/RAISE_SECONDS)
@@ -102,6 +109,9 @@ func contact(center: Vector2, radius: float, side: int) -> Dictionary:
 
 func can_launch(side: int) -> bool:
 	return swing_left[side] > 0.0
+
+func can_launch_auxiliary(side: int) -> bool:
+	return auxiliary_swing_left[side] > 0.0
 
 func consume_stroke(side: int) -> void:
 	swing_left[side] = 0.0

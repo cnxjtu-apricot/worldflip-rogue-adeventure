@@ -1,10 +1,13 @@
 extends CharacterBody2D
 ## Swept wall/enemy motion plus substepped circles against original rotating paddles.
 const Art = preload("res://scripts/expedition/native_art.gd")
+const GATE_LAUNCH_VELOCITY := Vector2(100, -650)
+const DASH_SPEED := 620.0
 var arena: Node2D
 var radius = 12.0
 var gravity = 640.0
 var launch_cd = 0.0
+var launch_speed := 0.0
 var trail: Array[Vector2] = []
 const MEMBER_SPACING = 38.0
 var actors: Array[AnimatedSprite2D] = []
@@ -108,7 +111,8 @@ func hide_for_skill(id: String, duration: float) -> void:
 func reset_at_gate() -> void:
 	position = Vector2(280, 450)
 	clear_motion_state()
-	velocity = Vector2(100, -650)*arena.board.LAUNCH_SPEED_MULTIPLIER
+	velocity = GATE_LAUNCH_VELOCITY * arena.board.LAUNCH_SPEED_MULTIPLIER
+	launch_speed = velocity.length()
 	launch_cd = 0.3
 	dash_cd = 0.0
 
@@ -171,13 +175,13 @@ func dash(target: Vector2) -> bool:
 	dash_cd = arena.run.facilities.dash_cooldown
 	dash_time = 0.12
 	dash_owns_velocity = true
-	velocity = position.direction_to(target)*840.0
+	velocity = position.direction_to(target) * DASH_SPEED
 	return true
 
-func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
+func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_paddles: bool = false) -> float:
 	var recovering = recovery_time > 0.0
 	recovery_time = maxf(0.0,recovery_time-delta)
-	if recovering:
+	if recovering and not auxiliary_paddles:
 		left = false; right = false
 	for id in skill_hidden.keys():
 		skill_hidden[id] = maxf(0.0, float(skill_hidden[id])-delta)
@@ -190,7 +194,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 	var was_dashing = dash_time > 0.0
 	dash_time = maxf(0.0, dash_time-delta)
 	if was_dashing and dash_time <= 0.0:
-		if dash_owns_velocity: velocity = velocity.limit_length(780.0)
+		if dash_owns_velocity: velocity = velocity.limit_length(DASH_SPEED)
 		dash_owns_velocity = false
 		if arena.run.level("dash_float") > 0: arena.grant_movement("float", 0.45, arena.run.combat_leader)
 	hurt_time = maxf(0.0, hurt_time-delta)
@@ -213,10 +217,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 			for actor in actors: actor.play()
 		queue_redraw()
 		return 0.0
-	if recovering:
-		velocity.y += gravity*delta
-	elif not arena.floating_active():
-		velocity.y += gravity*delta
+	apply_gravity(delta,recovering)
 	if not recovering and arena.terrain!=null: arena.terrain.modify_velocity(delta)
 	velocity = velocity.limit_length(1000.0)
 	# Scale travelled time, not stored velocity: the timed wall boost must not
@@ -290,7 +291,23 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 	queue_redraw()
 	return 0.0 if recovering else travelled
 
-func resolve_paddles(left: bool, right: bool) -> void:
+func apply_gravity(delta: float, recovering: bool) -> void:
+	var downward: Vector2 = Vector2.DOWN*gravity*delta
+	if recovering or not arena.floating_active():
+		velocity += downward
+		return
+	if dash_time > 0.0: return
+	for side in 2:
+		# Include the small separation left by the paddle collision solver.
+		var support: Dictionary = arena.board.contact(position,radius+0.25,side)
+		if support.is_empty(): continue
+		var normal: Vector2 = support.normal
+		if normal.y >= -0.1 or velocity.dot(normal) > 0.001: continue
+		# While floating, only gravity along the supporting blade acts on the ball.
+		velocity += downward.slide(normal)
+		return
+
+func resolve_paddles(_left: bool, _right: bool) -> void:
 	# A catcher toss starts below the blades: cross their underside once.
 	if recovery_time > 0.0 and velocity.y < 0.0: return
 	for side in 2:
@@ -308,12 +325,9 @@ func resolve_paddles(left: bool, right: bool) -> void:
 			arena.board.consume_stroke(side)
 			launch(side,hit.surface)
 		elif incoming:
-			# Passive contact absorbs energy even while floating. A held flipper
-			# catches softly; tangential motion remains for controlled positioning.
-			var normal_speed = velocity.dot(hit.normal)
-			var tangent: Vector2 = velocity-hit.normal*normal_speed
-			var held = left if side == 0 else right
-			velocity = tangent*0.88 - hit.normal*normal_speed*(0.08 if held else 0.30)
+			# A resting or held blade catches the ball and lets it slide along
+			# the slope. Only a fresh stroke gives it an outward impulse.
+			velocity = velocity.slide(hit.normal)
 			dash_owns_velocity = false
 
 func launch(side: int, contact_point: Vector2=Vector2.INF) -> void:
@@ -323,6 +337,7 @@ func launch(side: int, contact_point: Vector2=Vector2.INF) -> void:
 	if not point.is_finite():
 		point=arena.board.map_point(arena.board.PIVOTS[side])+Vector2(48 if side==0 else -48,12).rotated(arena.board.angles[side])
 	velocity = arena.board.launch_velocity(side,point,velocity)
+	launch_speed = velocity.length()
 	arena.paddle_launched(velocity.normalized())
 
 func _draw() -> void:
