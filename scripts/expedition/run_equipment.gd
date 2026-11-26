@@ -6,7 +6,7 @@ const CombatElements = preload("res://scripts/expedition/combat_elements.gd")
 const SLOT_COUNT := 6
 
 static func fits(item_id: String, hero_id: String) -> bool:
-	if item_id.begins_with("WF-G-") or not BuffData.ITEMS.has(item_id) or not Data.HEROES.has(hero_id): return false
+	if not BuffData.ITEMS.has(item_id) or BuffData.is_global_collectible(item_id) or not Data.HEROES.has(hero_id): return false
 	var required := BuffData.required_wearer_element(item_id)
 	return required.is_empty() or required == CombatElements.hero_element(hero_id)
 
