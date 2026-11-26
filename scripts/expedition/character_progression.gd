@@ -35,15 +35,18 @@ static func progress(total: int) -> Dictionary:
 		"xp":total-required_total(level), "threshold":0 if level==MAX_LEVEL else FIRST_LEVEL_XP+(level-1)*XP_PER_LEVEL,
 		"hp_scale":hp_scale(level), "attack_scale":attack_scale(level)}
 
-static func award(totals: Dictionary, participants: Array, amount: int) -> Array:
+static func award(totals: Dictionary, participants: Array, amount: int, weapon_bonuses: Dictionary = {}) -> Array:
 	var rows: Array = []
 	for hero: String in participants:
 		var before := int(totals.get(hero, 0))
-		var after := mini(MAX_XP, before + amount)
+		var bonus := float(weapon_bonuses.get(hero,0.0))
+		var after := mini(MAX_XP, before + roundi(amount*(1.0+bonus)))
 		if after <= before: continue
 		totals[hero] = after
-		rows.append({"hero":hero,"xp":after-before,"total_before":before,"total_after":after,
-			"level_before":level_for(before),"level_after":level_for(after)})
+		var row := {"hero":hero,"xp":after-before,"total_before":before,"total_after":after,
+			"level_before":level_for(before),"level_after":level_for(after)}
+		if bonus>0.0: row.weapon_xp_bonus=bonus
+		rows.append(row)
 	return rows
 
 static func _whole(value: Variant, minimum: int, maximum: int) -> bool:
@@ -80,7 +83,9 @@ static func valid_awards(rows: Variant, amount: int) -> bool:
 			if not _whole(row.get(key), 1, MAX_LEVEL): return false
 		var before := int(row.total_before)
 		var after := int(row.total_after)
-		if after<=before or after!=mini(MAX_XP,before+amount) or int(row.xp)!=after-before: return false
+		var bonus: Variant=row.get("weapon_xp_bonus",0.0)
+		if not (bonus is int or bonus is float) or float(bonus) not in [0.0,0.5]: return false
+		if after<=before or after!=mini(MAX_XP,before+roundi(amount*(1.0+float(bonus)))) or int(row.xp)!=after-before: return false
 		if row.get("level_before")!=level_for(before) or row.get("level_after")!=level_for(after): return false
 		seen[row.hero]=true
 	return true

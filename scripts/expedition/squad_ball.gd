@@ -13,6 +13,7 @@ const FLOAT_DASH_FADE := 0.28
 const WALL_RELEASE_SECONDS := 0.24
 const WALL_RELEASE_SPEED := 190.0
 const WALL_BLOCKER_LIMIT := 0.65
+const WALL_RELEASE_PADDLE_GAP := 39.0
 const ESCAPE_ANGLES := [0.0,15.0,-15.0,30.0,-30.0,45.0,-45.0,60.0,-60.0,75.0,-75.0,
 		90.0,-90.0,105.0,-105.0,120.0,-120.0,135.0,-135.0,150.0,-150.0,165.0,-165.0,180.0]
 var arena: Node2D
@@ -33,7 +34,6 @@ var skill_holds: Dictionary = {}
 var min_observed_x = INF
 var max_observed_x = -INF
 var direct_contact_clock := 0.0
-var stalled_hinge_time := 0.0
 var stalled_wall_time := 0.0
 var wall_stall_origin := Vector2.ZERO
 var wall_stall_enemy: PhysicsBody2D
@@ -161,7 +161,6 @@ func recover_from_fall() -> void:
 func clear_motion_state() -> void:
 	motion_visual.reset()
 	recovery_time = 0.0
-	stalled_hinge_time = 0.0
 	stalled_wall_time = 0.0
 	wall_stall_enemy = null
 	clear_wall_release()
@@ -304,8 +303,6 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 	if not recovering: direct_contact_clock += delta
 	apply_gravity(delta,recovering)
 	if not recovering and arena.terrain!=null: arena.terrain.modify_velocity(delta)
-	if recovering or floating: stalled_hinge_time = 0.0
-	else: release_stalled_hinge(delta)
 	velocity = velocity.limit_length(1000.0)
 	if dash_time <= 0.0:
 		var blend := minf(1.0,dash_end_step/dash_fade_remaining) if dash_fade_remaining > 0.0 else 1.0
@@ -356,8 +353,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 				remaining = velocity*(collision.get_remainder().length()/maxf(.001,speed_before))
 			else:
 				velocity = velocity.bounce(normal) * 0.98
-				remaining = collision.get_remainder().bounce(normal)
-				if absf(velocity.x) < 45.0: velocity.x += 65.0 if position.x < 280 else -65.0
+				remaining = collision.get_remainder().bounce(normal) * 0.98
 			dash_owns_velocity = false
 			if remaining.length() < 0.05:
 				break
@@ -403,37 +399,27 @@ func apply_gravity(delta: float, recovering: bool) -> void:
 	if recovering or not arena.floating_active():
 		velocity.y += gravity*delta
 
-func release_stalled_hinge(delta: float) -> void:
-	var board: Node2D = arena.board
-	var left: Vector2 = board.map_point(board.PIVOTS[0])
-	var right: Vector2 = board.map_point(board.PIVOTS[1])
-	var inward := 1.0 if position.x < left.x+3.0 else -1.0 if position.x > right.x-3.0 else 0.0
-	var near_edge := inward != 0.0 and position.y >= left.y-39.0 and position.y <= left.y+16.0
-	if not near_edge or velocity.length_squared() > 70.0*70.0:
-		stalled_hinge_time = 0.0
-		return
-	stalled_hinge_time += delta
-	if stalled_hinge_time < 0.24: return
-	# A stalled pocket is outside the playable blade. Move back over the board
-	# through normal collision sweeps without granting a launch or dash reset.
-	velocity = Vector2(inward*155.0,-175.0)
-	stalled_hinge_time = 0.0
-
 func release_stalled_wall(delta: float, touched_wall: bool, touched_enemy: PhysicsBody2D) -> void:
+	var paddle_y: float = arena.board.map_point(arena.board.PIVOTS[0]).y
+	# The paddle junction relies on its collision shape, even if an enemy is nearby.
+	if position.y >= paddle_y-WALL_RELEASE_PADDLE_GAP:
+		stalled_wall_time = 0.0
+		return
 	# Tiny repeated bounces may have substantial speed without leaving a pocket.
 	if position.distance_squared_to(wall_stall_origin) > 8.0*8.0:
 		stalled_wall_time = 0.0
 	if stalled_wall_time == 0.0:
-		if not touched_wall and not is_instance_valid(touched_enemy): return
+		if not is_instance_valid(touched_enemy) or touched_enemy.dead: return
 		wall_stall_origin = position
-		wall_stall_enemy = null
+		wall_stall_enemy = touched_enemy
 	if is_instance_valid(touched_enemy): wall_stall_enemy = touched_enemy
 	stalled_wall_time += delta
 	if stalled_wall_time < WALL_RELEASE_SECONDS: return
 	stalled_wall_time = 0.0
+	if not is_instance_valid(wall_stall_enemy) or wall_stall_enemy.dead: return
 	if not touched_wall and not has_wall_nearby(): return
 	var direction := wall_escape_heading()
-	if direction.is_zero_approx() and is_instance_valid(wall_stall_enemy) and not wall_stall_enemy.dead:
+	if direction.is_zero_approx():
 		# The wall and a single enemy can close off every solid exit. Ignore only
 		# that body until clear, while the regular member sweep keeps contact damage.
 		add_collision_exception_with(wall_stall_enemy)
@@ -463,11 +449,11 @@ func has_wall_nearby() -> bool:
 	collision_mask = previous_mask
 	return nearby
 
-func member_near_wall(point: Vector2) -> bool:
+func member_near_wall(point: Vector2, padding: float = 2.0) -> bool:
 	var wall: CollisionPolygon2D = arena.board.wall_collision
 	var center := wall.to_local(arena.to_global(point))
 	var edges := wall.polygon
-	var reach_squared := pow(radius+2.0,2)
+	var reach_squared := pow(radius+padding,2)
 	for i in edges.size():
 		var edge := Geometry2D.get_closest_point_to_segment(center,edges[i],edges[(i+1)%edges.size()])
 		if center.distance_squared_to(edge) <= reach_squared: return true
@@ -512,7 +498,7 @@ func travel_speed_factor(fixed_speed: bool) -> float:
 	if fixed_speed: return 1.0
 	# Timed speed boosts scale travel rather than multiplying stored momentum.
 	var scale_factor: float = arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() else 1.0
-	return scale_factor*(1.0+arena.run.node_passives.total("Speedup"))
+	return scale_factor*(1.0+arena.run.node_passives.total("Speedup")+arena.run.node_passives.total("ConditionSpeedup"))
 
 static func surface_velocity(incoming: Vector2, normal: Vector2, restitution: float, friction: float) -> Vector2:
 	var inward := -incoming.dot(normal)

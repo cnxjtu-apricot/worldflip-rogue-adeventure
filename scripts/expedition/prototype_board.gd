@@ -140,10 +140,9 @@ func paddle_polygon(side: int, angle_override: float = INF) -> PackedVector2Arra
 	var angle: float = angle_override if is_finite(angle_override) else angles[side]
 	for original in LEFT if side == 0 else RIGHT:
 		var p: Vector2=original
-		# The two-pixel horizontal hinge cap is a stable shelf under a perfectly
-		# vertical fall. Continue the blade's inward slope across that tiny cap.
-		# Rendering/pivot/length stay native; the contact proxy changes by 4 px.
-		if p==Vector2(4,1): p.y=-1
+		# Extend the bevel toward the wall so a descending squad contacts the
+		# inward-sloping top instead of settling between the hinge and sidewall.
+		if p==Vector2(4,1): p=Vector2(-1,-2)
 		var point = p+Vector2(-6.6,-4.7) if side == 0 else Vector2(6.4-p.x,p.y-4.7)
 		point.x *= length_factor
 		polygon.append(map_point(PIVOTS[side]+point.rotated(angle)))
