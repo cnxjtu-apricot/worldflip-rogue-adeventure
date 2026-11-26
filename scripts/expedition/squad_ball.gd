@@ -192,7 +192,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 	if was_dashing and dash_time <= 0.0:
 		if dash_owns_velocity: velocity = velocity.limit_length(780.0)
 		dash_owns_velocity = false
-		if arena.run.level("dash_float") > 0: arena.float_time = maxf(arena.float_time, 0.45)
+		if arena.run.level("dash_float") > 0: arena.grant_movement("float", 0.45, arena.run.combat_leader)
 	hurt_time = maxf(0.0, hurt_time-delta)
 	for i in actors.size():
 		var member: Dictionary = arena.run.members[actor_ids[i]]
@@ -215,13 +215,14 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 		return 0.0
 	if recovering:
 		velocity.y += gravity*delta
-	elif arena.float_time <= 0.0:
+	elif not arena.floating_active():
 		velocity.y += gravity*delta
 	if not recovering and arena.terrain!=null: arena.terrain.modify_velocity(delta)
 	velocity = velocity.limit_length(1000.0)
 	# Scale travelled time, not stored velocity: the timed wall boost must not
 	# multiply itself every physics frame or leave permanent extra speed.
 	var speed_factor=arena.run.buff_runtime.speed_multiplier() if arena.collectible_combat.enabled() and not recovering else 1.0
+	if not recovering: speed_factor *= 1.0 + arena.run.node_passives.total("Speedup")
 	var travelled = 0.0
 	# Bound both ball travel and the fastest rotating paddle tip to < radius/3.
 	var steps = maxi(1, ceili(maxf(velocity.length()*speed_factor, 1500.0)*delta/3.0))
@@ -249,7 +250,7 @@ func advance(delta: float, left: bool, right: bool, piercing: bool) -> float:
 					velocity = Vector2.ZERO
 					queue_redraw()
 					return travelled+old.distance_to(position)
-			velocity = velocity.bounce(collision.get_normal()) * (1.0 if arena.float_time > 0.0 else 0.98)
+			velocity = velocity.bounce(collision.get_normal()) * (1.0 if arena.floating_active() else 0.98)
 			dash_owns_velocity = false
 			if absf(velocity.x) < 45.0:
 				velocity.x += 65.0 if position.x < 280 else -65.0
@@ -327,14 +328,14 @@ func launch(side: int, contact_point: Vector2=Vector2.INF) -> void:
 func _draw() -> void:
 	if arena == null:
 		return
-	var color = Color("8eeed1") if arena.pierce_time <= 0.0 else Color("c5a2ff")
+	var color = Color("8eeed1") if not arena.piercing_active() else Color("c5a2ff")
 	draw_arc(Vector2.ZERO, radius+3, 0, TAU, 24, Color(color, 0.7), 2)
 	if arena.invulnerable > 0.0:
 		draw_arc(Vector2.ZERO, radius+7, 0, TAU, 24, Color(0.7, 0.9, 1, 0.4), 2)
 	if dash_time > 0.0:
 		for i in 4:
 			draw_line(-velocity.normalized()*(18+i*9),-velocity.normalized()*(28+i*9),Color(0.7,0.95,1,0.75-i*0.15),3)
-	if arena.float_time > 0.0:
+	if arena.floating_active():
 		draw_arc(Vector2.ZERO,radius+9,0,TAU,20,Color(0.45,1.0,0.65,0.7),2)
 	for i in actor_ids.size():
 		if arena.run.shield_total(actor_ids[i]) > 0.0:
