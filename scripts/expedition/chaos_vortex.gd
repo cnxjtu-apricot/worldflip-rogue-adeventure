@@ -8,6 +8,7 @@ const UNLOCK_COUNT = 3
 const FLOOR_ORDER = ["normal", "normal", "normal", "elite", "normal", "normal", "boss"]
 const GROWTH_FACTOR = 1.2
 const FLOOR_BONUS = 10.0
+const BOSS_ATTACK_FLOOR_BONUS_SCALE = 0.5
 const STAT_LIMIT = 1.0e290
 
 
@@ -55,6 +56,16 @@ static func scale_stat(base: float, difficulty: Dictionary, enemy_rank: String =
 		return base
 	var multiplier := float(difficulty.rank_multiplier) if enemy_rank.is_empty() else rank_multiplier(enemy_rank)
 	return minf((base * float(difficulty.growth_scale) + float(difficulty.growth_bonus)) * multiplier, STAT_LIMIT)
+
+
+static func scale_attack(base: float, difficulty: Dictionary, enemy_rank: String) -> float:
+	if enemy_rank != "boss" or not difficulty.has("vortex_floor"):
+		return scale_stat(base, difficulty, enemy_rank)
+	if base <= 0.0:
+		return base
+	var scaled_base := base * float(difficulty.growth_scale)
+	var floor_bonus := float(difficulty.growth_bonus) * BOSS_ATTACK_FLOOR_BONUS_SCALE
+	return minf(scaled_base + floor_bonus, STAT_LIMIT)
 
 
 static func floor_at(seed_value: int, floor_number: int) -> Dictionary:

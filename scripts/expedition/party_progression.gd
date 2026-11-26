@@ -58,6 +58,13 @@ static func award(state: Dictionary, key: String, kind: String, earned_gold: int
 	if str(state.active_battle.get("key",""))==key: state.active_battle={}
 	return receipt.duplicate(true)
 
+static func record_chest_gold(state: Dictionary, key: String, amount: int) -> void:
+	var receipt: Dictionary=state.get("receipts",{}).get(key,{})
+	if receipt.is_empty() or amount<=0: return
+	receipt.gold=int(receipt.gold)+amount
+	receipt.gold_after=int(receipt.gold_after)+amount
+	receipt.gold_delta=int(receipt.gold_delta)+amount
+
 static func consume_growth(state: Dictionary, kind: String, expected_level: int=-1, budget_gain: int=COST_GAIN) -> Dictionary:
 	if kind not in ["capacity","members"] or state.pending_growth.is_empty(): return {}
 	var growth: Dictionary=state.pending_growth[0]
