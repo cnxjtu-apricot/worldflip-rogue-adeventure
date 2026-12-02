@@ -18,6 +18,8 @@ const ESCAPE_ANGLES := [0.0,15.0,-15.0,30.0,-30.0,45.0,-45.0,60.0,-60.0,75.0,-75
 		90.0,-90.0,105.0,-105.0,120.0,-120.0,135.0,-135.0,150.0,-150.0,165.0,-165.0,180.0]
 var arena: Node2D
 var radius = 12.0
+var contact_step := 0
+var step_contacts := {} # Enemy instance IDs and their first physical impact inside this step.
 var size_multiplier := 1.0
 var gravity = 640.0
 var launch_cd = 0.0
@@ -253,6 +255,8 @@ func advance_dash_windup(delta: float, left: bool, right: bool) -> float:
 	return delta-waiting
 
 func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_paddles: bool = false) -> float:
+	contact_step += 1
+	step_contacts.clear()
 	motion_visual.advance(delta)
 	var recovering = recovery_time > 0.0
 	recovery_time = maxf(0.0,recovery_time-delta)
@@ -336,6 +340,11 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 			if arena.terrain!=null and not recovering: arena.terrain.body_collision(collider)
 			if collider.has_method("hit") and not collider.dead:
 				touched_enemy = collider
+				var enemy_id: int = collider.get_instance_id()
+				if not step_contacts.has(enemy_id):
+					var step_distance: float = velocity.length()*speed_factor*delta/steps
+					var fraction := 1.0-clampf(collision.get_remainder().length()/maxf(.001,step_distance),0.0,1.0)
+					step_contacts[enemy_id] = (step+fraction)/steps
 				var leading_hero: String = actor_ids[0] if not actor_ids.is_empty() else arena.run.combat_leader
 				arena.release_direct_contact_if_clear(collider,leading_hero,start)
 				arena.natural_contact(collider,leading_hero,normal,arena.to_local(collision.get_position()),remaining.normalized())

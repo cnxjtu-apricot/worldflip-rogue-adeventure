@@ -1,6 +1,7 @@
 extends RefCounted
 
-const VERSION = 5
+const LEGACY_VERSION = 5
+const VERSION = 6
 const FOREST = "tree_forest"
 const Galaxy = preload("res://scripts/expedition/galaxy_route.gd")
 const BOUNDS = Vector2i(720, 1450)
@@ -10,9 +11,14 @@ const BOSS_Y = 138
 const ENCOUNTER_KINDS = ["battle", "battle", "battle", "event", "shop", "rest"]
 const LAYER_SPECIALS = {2: "event", 3: "shop", 4: "elite", 6: "elite", 7: "rest"}
 const NODE_FIELDS = ["id", "type", "layer", "stage", "next"]
+const NONCOMBAT_KINDS = ["event", "shop", "rest"]
+const MAX_NONCOMBAT = 3
 
-static func generate(seed_value: int, world: String=FOREST) -> Dictionary:
-	if not Galaxy.TIERS.has(world):
+static func supports_version(version: int) -> bool:
+	return version == VERSION or version == LEGACY_VERSION
+
+static func generate(seed_value: int, world: String=FOREST, version: int=VERSION) -> Dictionary:
+	if not supports_version(version) or not Galaxy.TIERS.has(world):
 		return {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value ^ 0x307e821a
@@ -22,6 +28,7 @@ static func generate(seed_value: int, world: String=FOREST) -> Dictionary:
 	var prefix := "forest" if world == FOREST else "node"
 	var nodes: Array[Dictionary] = []
 	var previous: Array[Dictionary] = []
+	var required := {}
 	var safe_route := "entry"
 	for layer in LAST_LAYER + 1:
 		var row := _layer(layer, rng, prefix)
@@ -34,10 +41,37 @@ static func generate(seed_value: int, world: String=FOREST) -> Dictionary:
 		if LAYER_SPECIALS.has(layer):
 			var kind: String = LAYER_SPECIALS[layer]
 			var candidates := row.filter(func(node: Dictionary) -> bool: return kind != "elite" or node.id != safe_route)
-			candidates[rng.randi_range(0, candidates.size() - 1)].type = kind
+			var selected: Dictionary = candidates[rng.randi_range(0, candidates.size() - 1)]
+			selected.type = kind
+			if kind in NONCOMBAT_KINDS:
+				required[selected.id] = true
 		nodes.append_array(row)
 		previous = row
-	return {"version": VERSION, "world": world, "seed": seed_value, "bounds": [BOUNDS.x, BOUNDS.y], "nodes": nodes}
+	if version == VERSION:
+		_limit_noncombat_paths(nodes, required)
+	return {"version": version, "world": world, "seed": seed_value, "bounds": [BOUNDS.x, BOUNDS.y], "nodes": nodes}
+
+static func _limit_noncombat_paths(nodes: Array[Dictionary], required: Dictionary) -> void:
+	# Leave enough space for the guaranteed facilities further down any branch.
+	var reserved := {}
+	for index in range(nodes.size() - 1, -1, -1):
+		var node := nodes[index]
+		var count := 0
+		for target in node.next:
+			count = maxi(count, int(reserved[target]) + int(required.has(target)))
+		reserved[node.id] = count
+
+	# At a branch merge the longest prefix governs whether an optional stop fits.
+	var prefix_counts := {"entry": 0}
+	for node in nodes:
+		var count := int(prefix_counts[node.id])
+		if node.type in NONCOMBAT_KINDS:
+			if required.has(node.id) or count + 1 + int(reserved[node.id]) <= MAX_NONCOMBAT:
+				count += 1
+			else:
+				node.type = "battle"
+		for target in node.next:
+			prefix_counts[target] = maxi(count, int(prefix_counts.get(target, 0)))
 
 static func _layer(layer: int, rng: RandomNumberGenerator, prefix: String) -> Array[Dictionary]:
 	if layer == 0 or layer == LAST_LAYER:
@@ -97,14 +131,17 @@ static func _crosses(candidate: Vector2i, edges: Array[Vector2i]) -> bool:
 	return false
 
 static func valid_layout(value: Variant) -> bool:
-	if not value is Dictionary or value.get("version") != VERSION or not Galaxy.TIERS.has(value.get("world")):
+	if not value is Dictionary or not Galaxy.TIERS.has(value.get("world")):
+		return false
+	var version: Variant = value.get("version")
+	if version != LEGACY_VERSION and version != VERSION:
 		return false
 	var seed_value: Variant = value.get("seed")
 	if not seed_value is int and not seed_value is float:
 		return false
 	if not is_finite(float(seed_value)) or seed_value < 0 or seed_value > 9007199254740991 or seed_value != floorf(float(seed_value)):
 		return false
-	var expected := generate(int(seed_value), value.world)
+	var expected := generate(int(seed_value), value.world, int(version))
 	var rows: Variant = value.get("nodes")
 	if not _matches_point(value.get("bounds"), expected.bounds) or not rows is Array or rows.size() != expected.nodes.size():
 		return false
