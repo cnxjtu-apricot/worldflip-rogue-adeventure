@@ -6,7 +6,7 @@ var arena: Node2D
 var service: Node
 var current_floor := 0
 var chain := 0
-var chain_started := 0
+var chain_history: Array[Dictionary] = []
 var units: Dictionary = {}
 var local_hits: Dictionary = {}
 var summon_serials: Dictionary = {}
@@ -27,10 +27,11 @@ func begin_floor(number: int) -> void:
 	local_hits.clear()
 	summon_serials.clear()
 	wants_running = false
-	_chain_changed(0)
+	clear_chain()
 	if number == 1 and service.released_floor == 0: service.arrive_floor(1)
 
 func _floor_released(number: int) -> void:
+	clear_chain()
 	if number == current_floor and wants_running: arena.set_running(true)
 
 func _closed(_reason: String) -> void:
@@ -45,10 +46,24 @@ func unit(key: String) -> Node2D:
 func cast(hero: String) -> void:
 	service.submit_cast(current_floor,hero)
 
-func _chain_changed(value: int) -> void:
-	chain = clampi(value,0,27)
-	chain_started = Time.get_ticks_msec()
-	if is_instance_valid(arena.field_hud): arena.field_hud.queue_redraw()
+func clear_chain() -> void:
+	chain = 0
+	chain_history.clear()
+	if is_instance_valid(arena.field_hud) and arena.field_hud.chain_view != null:
+		arena.field_hud.chain_view.clear()
+
+func _chain_changed(value: int, sender_id: int, hero: String, cast_sequence: int) -> void:
+	var hud = arena.field_hud.chain_view if is_instance_valid(arena.field_hud) else null
+	chain = value
+	if value==0:
+		if hud != null: hud.finish(chain_history)
+		chain_history.clear()
+		return
+	var cast_info := {"count":value, "sender":sender_id, "hero":hero, "seq":cast_sequence}
+	if value==1: chain_history.clear()
+	if chain_history.size()==service.CHAIN_MAX: chain_history.pop_front()
+	chain_history.append(cast_info)
+	if hud != null: hud.push(cast_info)
 
 func register(enemy: Node2D, key: String, owner: Node2D) -> void:
 	if current_floor < 1: return

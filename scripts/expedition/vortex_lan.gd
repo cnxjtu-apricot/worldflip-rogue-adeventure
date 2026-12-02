@@ -5,18 +5,19 @@ signal lobby_changed
 signal started(seed_value: int)
 signal closed(reason: String)
 signal enemy_health(floor_number: int, key: String, hp: float, maximum: float)
-signal chain_changed(count: int)
+signal chain_changed(count: int, sender_id: int, hero: String, cast_sequence: int)
 signal floor_released(floor_number: int)
 signal summon_spawned(floor_number: int, key: String, enemy_id: String, owner_key: String, pos: Vector2)
 
 const Discovery = preload("res://scripts/expedition/vortex_lan_discovery.gd")
+const GuildName = preload("res://scripts/expedition/guild_name.gd")
 const Contract = preload("res://scripts/expedition/adventure_contract.gd")
 const Data = preload("res://scripts/expedition/game_data.gd")
 const CAPACITY := 3
 const CHAIN_MAX := 27
 const CHAIN_MSEC := 3000
 const TIMEOUT := 12000
-const PROTOCOL := 1
+const PROTOCOL := Discovery.PROTOCOL
 const MAX_PACKET := 16384
 
 var discovery := Discovery.new()
@@ -63,10 +64,9 @@ func player_row(loadout: Dictionary) -> Dictionary:
 		checked.append(hero)
 	var leader: Variant = loadout.get("leader")
 	if not leader is String or not party.has(leader): return {}
-	var display_name: Variant = loadout.get("name","")
-	if not display_name is String: return {}
-	var label: String = display_name.strip_edges().left(24)
-	return {"name":label if not label.is_empty() else "弹射手","party":checked,"leader":leader,"ready":false}
+	var label: Variant = loadout.get("name")
+	if not GuildName.is_registered(label): return {}
+	return {"name":label,"party":checked,"leader":leader,"ready":false}
 
 func publish(loadout: Dictionary) -> Error:
 	if state != "idle": return ERR_ALREADY_IN_USE
@@ -337,9 +337,10 @@ func handle_command(sender_id: int, msg: Dictionary) -> void:
 		"cast":
 			if not members[sender_id].party.has(msg.get("hero")): return
 			var now := Time.get_ticks_msec()
-			var length := mini(CHAIN_MAX,chain+1) if now<chain_end else 1
+			if chain>0 and now>=chain_end: set_chain(0)
+			var length := mini(CHAIN_MAX,chain+1)
 			chain_end = now + CHAIN_MSEC
-			set_chain(length)
+			set_chain(length,sender_id,msg.hero,seq)
 
 func arrive_floor(floor_number: int) -> void:
 	if state=="battle": command({"op":"arrive","floor":floor_number})
@@ -357,7 +358,7 @@ func open_floor(floor_number: int) -> void:
 	if chain!=0:
 		chain = 0
 		chain_end = 0
-		chain_changed.emit(0)
+		chain_changed.emit(0,0,"",0)
 	floor_released.emit(floor_number)
 
 static func numeric(value: Variant) -> bool:
@@ -384,10 +385,10 @@ func submit_cast(floor_number: int, hero: String) -> void:
 	sequence += 1
 	command({"op":"cast","floor":floor_number,"hero":hero,"seq":sequence})
 
-func set_chain(count: int) -> void:
+func set_chain(count: int, sender_id: int = 0, hero: String = "", cast_sequence: int = 0) -> void:
 	chain = count
-	broadcast({"op":"chain","floor":released_floor,"value":count})
-	chain_changed.emit(count)
+	broadcast({"op":"chain","floor":released_floor,"value":count,"sender":sender_id,"hero":hero,"seq":cast_sequence})
+	chain_changed.emit(count,sender_id,hero,cast_sequence)
 
 func valid_stage(floor_number: int) -> bool:
 	return state=="battle" and floor_number>0 and (floor_number==released_floor or floor_number==released_floor+1)
@@ -445,9 +446,12 @@ func receive_battle(msg: Dictionary) -> void:
 	match str(msg.op):
 		"floor": open_floor(stage)
 		"chain":
-			if stage==released_floor and numeric(msg.get("value")) and msg.value>=0 and msg.value<=CHAIN_MAX:
-				chain = int(msg.value)
-				chain_changed.emit(chain)
+			if stage!=released_floor or not numeric(msg.get("value")) or msg.value!=floorf(msg.value) or msg.value<0 or msg.value>CHAIN_MAX: return
+			if not numeric(msg.get("sender")) or not numeric(msg.get("seq")) or not msg.get("hero") is String: return
+			var sender := int(msg.sender)
+			if msg.value>0 and (not members.has(sender) or not members[sender].party.has(msg.hero) or msg.seq<1): return
+			chain = int(msg.value)
+			chain_changed.emit(chain,sender,msg.hero,int(msg.seq))
 		"hp":
 			if valid_key(msg.get("key")) and positive(msg.get("maximum")) and numeric(msg.get("hp")) and msg.hp>=0 and msg.hp<=msg.maximum and numeric(msg.get("sender")) and numeric(msg.get("seq")):
 				write_hp(stage,msg.key,msg.hp,msg.maximum,int(msg.sender),int(msg.seq))

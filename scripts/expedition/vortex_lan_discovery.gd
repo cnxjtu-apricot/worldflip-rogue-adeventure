@@ -1,10 +1,12 @@
 extends RefCounted
 
 const Contract = preload("res://scripts/expedition/adventure_contract.gd")
+const GuildName = preload("res://scripts/expedition/guild_name.gd")
+const PROTOCOL := 2
 const PORT := 42870
 const PORT_COUNT := 4
-const PROBE := "WorldFlip/Vortex/1?"
-const OFFER := "WorldFlip/Vortex/1!"
+const PROBE := "WorldFlip/Vortex/%d?" % PROTOCOL
+const OFFER := "WorldFlip/Vortex/%d!" % PROTOCOL
 const INTERVAL := 1100
 const EXPIRES := 4200
 var rooms: Dictionary = {}
@@ -71,6 +73,7 @@ func poll(now: int, seek: bool, offer: Dictionary) -> bool:
 			if not message.begins_with(OFFER): continue
 			var item: Variant = JSON.parse_string(message.substr(OFFER.length()))
 			if not item is Dictionary or not item.get("id") is String or not item.get("name") is String: continue
+			if not GuildName.is_registered(item.name): continue
 			var id: String = item.id
 			if id.length()!=24 or not id.is_valid_hex_number(false) or not item.get("port") is float or not item.get("count") is float: continue
 			if item.port<1 or item.port>65535 or item.count<1 or item.count>3: continue
@@ -83,7 +86,7 @@ func poll(now: int, seek: bool, offer: Dictionary) -> bool:
 			if rooms.has(id) and address.begins_with("127."): address = rooms[id].host
 			var plan: Variant = contract_from(item.get("ids"))
 			if plan == null: continue
-			var row := {"id":id,"name":item.name.left(24),"host":address,"port":int(item.port),"count":int(item.count),"contract":plan}
+			var row := {"id":id,"name":item.name,"host":address,"port":int(item.port),"count":int(item.count),"contract":plan}
 			if not rooms.has(id) and rooms.size()>=64: continue
 			if rooms.get(id) != row:
 				rooms[id] = row
