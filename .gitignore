@@ -1,0 +1,6 @@
+.godot/
+*.uid
+*.import
+art/local/
+art/bindings.json
+export_credentials.cfg

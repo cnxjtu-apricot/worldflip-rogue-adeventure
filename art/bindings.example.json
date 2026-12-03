@@ -1,0 +1,13 @@
+{
+  "textures": {
+    "res://assets/portrait/faces/ember.png": "res://art/local/ember-face.png",
+    "res://assets/portrait/vortex_lobby/hall.png": "res://art/local/meeting-room.png",
+    "res://assets/common/scenes/paddle.png": "res://art/local/flipper.png",
+    "hud/chain_hex": "res://art/local/portrait-mask.png",
+    "menu/return_arrow": "res://art/local/back.png",
+    "equipment/band": "res://art/local/ring.png"
+  },
+  "animations": {"ember": "res://art/local/ember.tres"},
+  "audio": {"flipper": "res://art/local/flipper.ogg"},
+  "fonts": {"ui": "res://art/local/ui.ttf"}
+}
