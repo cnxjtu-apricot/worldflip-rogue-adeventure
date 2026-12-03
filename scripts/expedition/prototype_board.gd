@@ -1,6 +1,7 @@
 extends Node2D
 ## The prototype's art, paddle pivots and wall polygon in one coordinate system.
 const Art = preload("res://scripts/expedition/native_art.gd")
+const Geometry = preload("res://scripts/expedition/prototype_board_geometry.gd")
 const SCALE = 2.0
 const LAUNCH_SPEED_MULTIPLIER = 1.3
 const RAISE_ANGLE = TAU/7.875
@@ -12,10 +13,10 @@ const SHOT_POINTS = [0.14,0.36,0.78]
 const SHOT_ADJUSTMENTS = [Vector4(-25.0,.80,1.0,125.0),Vector4(-5.0,.50,.85,0.0),Vector4(48.0,.70,.65,0.0)]
 const CHARGE_LIGHT = [Color("ffdf52"),Color("a9ff65"),Color("b9fdff")]
 const OFFSET = Vector2(56, -20)
-const PIVOTS = [Vector2(60, 257), Vector2(167, 257)]
-const WALL = [Vector2(0,0),Vector2(0,320),Vector2(88,320),Vector2(91,272),Vector2(32,232),Vector2(32,56),Vector2(80,32),Vector2(144,32),Vector2(192,56),Vector2(192,232),Vector2(137,272),Vector2(136,320),Vector2(224,320),Vector2(224,0)]
-const LEFT = [Vector2(4,1),Vector2(9,1),Vector2(50,19),Vector2(50,21),Vector2(48,22),Vector2(13.7392,11.3411),Vector2(3,8),Vector2(2,5)]
-const RIGHT = [Vector2(4,1),Vector2(9,1),Vector2(50,19),Vector2(50,21),Vector2(48,22),Vector2(3,8),Vector2(2,5)]
+const PIVOTS = Geometry.PIVOTS
+const WALL = Geometry.WALL
+const LEFT = Geometry.LEFT
+const RIGHT = Geometry.RIGHT
 var angles = [0.0, 0.0]
 var arena: Node2D
 var sprites: Array[Sprite2D] = []
@@ -63,8 +64,8 @@ func setup(owner_arena: Node2D) -> void:
 		add_child(pivot)
 		var sprite = Sprite2D.new()
 		sprite.texture = Art.texture("res://assets/common/scenes/paddle.png")
-		sprite.position = Vector2(19.4 if side == 0 else -19.6, 7.3)
-		sprite.rotation = 4.70901
+		sprite.position = Geometry.SPRITE_OFFSETS[side]
+		sprite.rotation = Geometry.SPRITE_ROTATIONS[side]
 		sprite.scale = Vector2(1,1 if side == 0 else -1)
 		var material = ShaderMaterial.new()
 		material.shader = preload("res://scripts/expedition/paddle_charge.gdshader")

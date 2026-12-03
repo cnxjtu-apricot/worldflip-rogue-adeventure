@@ -1,0 +1,8 @@
+{
+  "categories": [{"id":"training","name":"练习"}],
+  "groups": [{
+    "id":"training-target", "name":"练习目标", "categoryId":"training",
+    "exclusiveGroup":"training-target",
+    "options":[{"id":"training-target-1","name":"耐久目标","score":1,"value":1.1}]
+  }]
+}
