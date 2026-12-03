@@ -17,7 +17,7 @@
 
 公开仓提供可直接运行的 Godot 联机弹射练习工程，包含三名示例角色、四件装备、双弹板和三人等待室。完整客户端的角色库、剧情、图像和声音由发行版另行提供。首次运行公开工程时就可以击球和联机，无需下载任何美术包。
 
-1. 下载仓库源码，用 **Godot 4.6.3 标准版**导入根目录的 [project.godot](project.godot)，按 **F5** 运行。
+1. 克隆本仓库的 **main** 分支，或从首页的 **Code → Download ZIP** 下载当前源码。用 **Godot 4.6.3 标准版**导入根目录的 [project.godot](project.godot)，按 **F5** 运行。最新教程和配套弹板校准都在 main，旧版本标签保留当时的源码。
 2. 首次启动时登记昵称，进入「单人练习」。键盘使用 **A / D** 或 **← / →** 操作弹板，触屏使用场内左右板按钮。
 3. 按下弹板观察球命中目标，再点「施放技能」对照两种扣血方式。想改手感，从练习场的 `_physics_process()` 读到弹板的 `contact()` 和 `launch_velocity()`；想改示例伤害，看页面入口的 `_play()`。[练习场](sample/field.gd) · [弹板](scripts/expedition/prototype_board.gd) · [页面入口](sample/main.gd)
 
