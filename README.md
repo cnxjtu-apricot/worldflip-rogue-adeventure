@@ -1,26 +1,36 @@
-# 联机弹射练习 · v1.0.0
+# WorldFlip
 
-这是竖屏弹射项目中可独立运行的通用源码。使用 Godot 4.6，入口为根目录 `project.godot`。首次启动时登记 1～20 字的昵称，然后可以单人练习，也可以让三台同局域网的设备使用这份工程建房、按编号加入、各自准备，由房主出发。桌面端按 A、D 或左右键操纵弹板，触屏端使用场内按钮。
+WorldFlip 是受《世界弹射物语》启发的非官方竖屏弹射 Roguelite。你可以独自编队，在随机分岔的路线中战斗、开箱、换装，也可以在通关三个世界后，与同一局域网的两位伙伴一起挑战混沌漩涡。三队共享敌人生命，连续施放技能最高能打出 27 Chain。
 
-公开工程与开发版共用 UDP 房间发现、房号定向查找、ENet 三人等待室、准备/撤回、每人六格装备校验、房主权威敌方血量、楼层同步与最高 27 段连锁。角色卡里的装备抽屉使用实际房间数据。练习场用原创测试目标、三名中性角色和四件演示装备；局内演示连接弹板判定、共享命中与施法。整套商业游戏的角色、武器、剧情、配音、关卡库及成品游玩资源不随仓提供。联机各端应使用同一份角色和装备目录。
+## 下载与游玩
 
-## 美术与内容接口
+打开本仓库的 [Releases](../../releases)，选择版本，在 **Assets** 下按设备下载。完整客户端会在相应版本具备公开分发条件后作为附件提供。
 
-| 内容 | 接入点 |
+| 设备 | 下载与启动 |
 | --- | --- |
-| 大厅、控件、头像、装备和弹板 | `art/provider.gd` 的 `texture(key)` 返回 `Texture2D`；`art/bindings.example.json` 列出大厅、返回、头像、遮罩等键。生产界面传入的 `res://assets/…` 字符串在此工程用作逻辑键。 |
-| 角色动画 | `animation(id)` 返回 Godot `SpriteFrames`。大厅使用 `neutral`，队伍精灵使用 `walk_front` 等动作名。 |
-| 音效、字体 | `sound(key)` 返回 `AudioStream`，`ui_font()` 返回 `Font`。练习场实际播放已绑定的 `flipper`，文字控件优先使用已绑定字体。 |
-| 战斗特效与弹板 | 连锁控件读取 `hud/chain_hex` 的 Alpha 遮罩、`hud/chain_flare`、`hud/chain_label`、`hud/combo/0`～`3` 与 `hud/chain_4`～`9`。弹板纹理、支点、墙的轮廓和贴图朝向分别由绑定与 `prototype_board_geometry.gd` 提供。 |
-| 角色、装备、属性与地图 | `scripts/expedition/game_data.gd`、`collectible_buff_data.gd`、`combat_elements.gd`、`scene_catalog.gd`；示例 ID 可替换，需同步更新使用方。 |
+| Windows | 下载 Windows 版 `.exe` 后运行。如果提供的是 `.zip`，先完整解压，再打开其中的 `.exe`。 |
+| Android | 在手机上下载 `.apk`，点开文件并按系统提示安装。 |
 
-将自己有权使用的素材放入 `art/local/`，把 `art/bindings.example.json` 复制为同目录 `bindings.json`，只保留实际用到的项目。在编辑器导入新资源后重启。未设置素材时自动使用中性色卡、Godot 字体和无声回退。私有绑定、素材和 Godot 导入缓存在 Git 忽略列表中。
+联机时，三台设备使用同一版本并连接同一局域网。房主在混沌漩涡整备时开启「时空联结」，队友点击主城铃铛接受邀请或输入房间号。三人准备完毕后，由房主出发。各版玩法的变化可查阅[更新日志](CHANGELOG.md)。
 
-## 回归
+## 二次开发
+
+仓库提供可独立运行的 Godot 工程。默认入口是一个弹射练习场，附三名示例角色、四件装备和三人联机等待室。示例依靠引擎绘制即可运行，源码树中仅保留代码、配置和文档。
+
+1. 下载仓库源码，用 **Godot 4.6.3 标准版**导入根目录的 [project.godot](project.godot)，按 **F5** 运行。
+2. 首次启动时登记昵称，进入「单人练习」。键盘使用 **A / D** 或 **← / →** 操作弹板，触屏使用场内左右板按钮。
+3. 调整示例角色、装备或资源绑定后，可以运行下方测试。联机测试会在本机启动三个网络端点，无需准备三台设备。
+
+| 想改什么 | 从哪里开始 |
+| --- | --- |
+| 球、弹板与命中 | 从[练习场](sample/field.gd)追踪一次击球，改动队伍运动时查看[队伍球](scripts/expedition/squad_ball.gd)。 |
+| 角色与装备 | 在[角色目录](scripts/expedition/game_data.gd)和[装备目录](scripts/expedition/collectible_buff_data.gd)定义条目。[装备规则](scripts/expedition/run_equipment.gd)负责槽位和属性限制。联机各端应使用相同的条目 ID。 |
+| 联机规则 | [房间与准备状态](scripts/expedition/vortex_lan.gd)管理组队流程，[战斗同步](scripts/expedition/vortex_battle_sync.gd)管理楼层、伤害和施法事件。 |
+| 自备美术与声音 | 将有权使用的素材放入 `art/local/`，复制[绑定示例](art/bindings.example.json)为 `art/bindings.json`，填写纹理、`SpriteFrames`、音效或字体的路径，导入后重启。接口在[资源提供器](art/provider.gd)。 |
+
+在工程根目录执行以下命令，依次验证成长与掉落、三端房间与战斗同步。
 
 ```sh
 godot --headless --path . --script res://tests/progression_loot.gd
 godot --headless --path . --script res://tests/lan_smoke.gd
 ```
-
-第一组使用示例目录验证经验、队伍升级、装备掉落和漩涡成长。第二组建立三个本地网络端点，验证从空邀请列表输入房号、同步装备、三人准备、同层开始，到伤害和施法的完整往返。仓内还保留可供下游游戏连接的物理队伍球、随机路径、输入判定、存档写入锁与战斗同步模块。
