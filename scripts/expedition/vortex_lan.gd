@@ -13,6 +13,8 @@ const Discovery = preload("res://scripts/expedition/vortex_lan_discovery.gd")
 const GuildName = preload("res://scripts/expedition/guild_name.gd")
 const Contract = preload("res://scripts/expedition/adventure_contract.gd")
 const Data = preload("res://scripts/expedition/game_data.gd")
+const Equipment = preload("res://scripts/expedition/run_equipment.gd")
+const RoomCode = preload("res://scripts/expedition/vortex_room_code.gd")
 const CAPACITY := 3
 const CHAIN_MAX := 27
 const CHAIN_MSEC := 3000
@@ -25,6 +27,7 @@ var rooms: Dictionary:
 	get: return discovery.rooms
 var members: Dictionary = {}
 var room_id := ""
+var room_code := ""
 var state := "idle"
 var contract: Dictionary = {}
 var seed_value := 0
@@ -52,6 +55,10 @@ func _ready() -> void:
 func start_discovery() -> Error:
 	return discovery.discover()
 
+func lookup_room(raw: String) -> Error:
+	if state!="idle": return ERR_ALREADY_IN_USE
+	return discovery.request_code(raw)
+
 func is_host() -> bool: return my_id == 1
 func local_id() -> int: return my_id
 
@@ -66,7 +73,24 @@ func player_row(loadout: Dictionary) -> Dictionary:
 	if not leader is String or not party.has(leader): return {}
 	var label: Variant = loadout.get("name")
 	if not GuildName.is_registered(label): return {}
-	return {"name":label,"party":checked,"leader":leader,"ready":false}
+	var equipment: Variant = loadout.get("equipment")
+	if not loadout.has("equipment") or (equipment is Dictionary and equipment.is_empty()):
+		equipment = Equipment.draft_for(checked,{})
+	if not equipment is Dictionary or equipment.size()!=checked.size(): return {}
+	var item_ids := []
+	for hero in checked:
+		var slots: Variant = equipment.get(hero)
+		if not slots is Array or slots.size()!=Equipment.SLOT_COUNT: return {}
+		item_ids.append_array(slots)
+	if not Equipment.valid(equipment,checked,item_ids): return {}
+	return {"name":label,"party":checked,"leader":leader,"equipment":equipment.duplicate(true),"ready":false}
+
+func update_loadout(loadout: Dictionary) -> bool:
+	if state!="lobby" or not members.has(my_id) or members[my_id].ready: return false
+	var row := player_row(loadout)
+	if row.is_empty() or row.name!=members[my_id].name: return false
+	command({"op":"loadout","member":row})
+	return true
 
 func publish(loadout: Dictionary) -> Error:
 	if state != "idle": return ERR_ALREADY_IN_USE
@@ -82,6 +106,7 @@ func publish(loadout: Dictionary) -> Error:
 		return error
 	channel = link
 	room_id = Crypto.new().generate_random_bytes(12).hex_encode()
+	room_code = RoomCode.create(RoomCode.own_address(),discovery.advertiser.get_local_port()-Discovery.PORT,room_id.left(2).hex_to_int())
 	contract = plan.duplicate(true)
 	my_id = 1
 	row.id = my_id
@@ -92,9 +117,11 @@ func publish(loadout: Dictionary) -> Error:
 
 func join_room(id: String, loadout: Dictionary) -> Error:
 	if state != "idle": return ERR_ALREADY_IN_USE
-	if not rooms.has(id): return ERR_DOES_NOT_EXIST
+	var listing: Dictionary = rooms.get(id,{})
+	if listing.is_empty() and discovery.requested_listing.get("id")==id:
+		listing = discovery.requested_listing
+	if listing.is_empty(): return ERR_DOES_NOT_EXIST
 	var row := player_row(loadout)
-	var listing: Dictionary = rooms[id]
 	var plan: Variant = loadout.get("contract",{})
 	if row.is_empty() or not Contract.valid_snapshot(plan) or plan!=listing.contract: return ERR_INVALID_PARAMETER
 	var link := ENetConnection.new()
@@ -107,10 +134,13 @@ func join_room(id: String, loadout: Dictionary) -> Error:
 	channel = link
 	server = remote
 	room_id = id
+	room_code = listing.code
 	contract = listing.contract.duplicate(true)
 	local_member = row
 	joined_at = Time.get_ticks_msec()
 	state = "connecting"
+	discovery.query = ""
+	discovery.requested_listing = {}
 	discovery.rooms.erase(id)
 	discovery.last_seen.erase(id)
 	rooms_changed.emit()
@@ -130,7 +160,6 @@ func start_run() -> bool:
 	if not can_start(): return false
 	seed_value = int(randi() & 0x7fffffff)
 	state = "battle"
-	discovery.stop_advertising()
 	broadcast({"op":"start","seed":seed_value})
 	started.emit(seed_value)
 	return true
@@ -168,6 +197,7 @@ func reset_connection() -> void:
 	local_member.clear()
 	contract = {}
 	room_id = ""
+	room_code = ""
 	state = "idle"
 	my_id = 0
 	sequence = 0
@@ -177,6 +207,8 @@ func reset_connection() -> void:
 	chain_end = 0
 	next_heartbeat = 0
 	discovery.next_probe = 0
+	discovery.query = ""
+	discovery.requested_listing = {}
 	lobby_changed.emit()
 
 func _exit_tree() -> void:
@@ -186,8 +218,8 @@ func _exit_tree() -> void:
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	var offer := {}
-	if is_host() and state=="lobby":
-		offer = {"id":room_id,"name":members[1].name,"count":members.size(),"port":channel.get_local_port(),"ids":contract.get("ids",[])}
+	if is_host() and state in ["lobby","battle"]:
+		offer = {"id":room_id,"code":room_code,"state":state,"name":members[1].name,"count":members.size(),"port":channel.get_local_port(),"ids":contract.get("ids",[])}
 	if discovery.poll(now,state=="idle",offer): rooms_changed.emit()
 	if channel==null: return
 	for i in 1024:
@@ -306,6 +338,14 @@ func command(msg: Dictionary) -> void:
 
 func handle_command(sender_id: int, msg: Dictionary) -> void:
 	if not members.has(sender_id): return
+	if msg.op=="loadout":
+		if state!="lobby" or members[sender_id].ready or not msg.get("member") is Dictionary: return
+		var row := player_row(msg.member)
+		if row.is_empty() or row.name!=members[sender_id].name: return
+		row.id = sender_id
+		members[sender_id] = row
+		emit_lobby()
+		return
 	if msg.op=="ready":
 		if state=="lobby" and msg.get("value") is bool and members[sender_id].ready!=msg.value:
 			members[sender_id].ready = msg.value
