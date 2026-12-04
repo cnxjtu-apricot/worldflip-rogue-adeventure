@@ -287,6 +287,8 @@ func build_footer() -> void:
 	P.label(footer,"冒险合约  %d" % int(service.contract.get("score",0)),Rect2(174,73,316,42),21,P.MUTED)
 	Native.picture(footer,"party",Rect2(540,41,40,45),P.TEAL)
 	center(footer,"%d / 3" % service.members.size(),Rect2(584,34,105,60),27,P.INK)
+	if service.members.size()<service.MIN_PLAYERS:
+		center(footer,"2 人起行",Rect2(534,88,150,31),18,P.MUTED)
 	Native.patch(footer,"footer_bg",Rect2(119,151,609,136))
 	var leave := Native.button(footer,"footer_bg",Rect2(-5,151,120,136),on_leave)
 	leave.name = "VortexLeave"

@@ -23,7 +23,7 @@ static func required_total(level: int) -> int:
 static func xp_for(kind: String) -> int:
 	return int(XP_BY_KIND.get(kind,0))
 
-static func award(state: Dictionary, key: String, kind: String, earned_gold: int, context: Dictionary) -> Dictionary:
+static func award(state: Dictionary, key: String, kind: String, earned_gold: int, context: Dictionary, gain_party_xp: bool = true) -> Dictionary:
 	if key.is_empty() or not XP_BY_KIND.has(kind) or earned_gold<0: return {}
 	if state.receipts.has(key): return state.receipts[key].duplicate(true)
 	var wallet_before=int(context.get("gold_before",0))
@@ -32,7 +32,7 @@ static func award(state: Dictionary, key: String, kind: String, earned_gold: int
 	if wallet_before<0 or wallet_after<0 or spent_gold<0 or wallet_after-wallet_before!=earned_gold-spent_gold: return {}
 	var before_level=int(state.level)
 	var before_xp=int(state.xp)
-	var amount=xp_for(kind)
+	var amount=xp_for(kind) if gain_party_xp else 0
 	state.total_xp=int(state.total_xp)+amount
 	state.xp=int(state.xp)+amount
 	while int(state.xp)>=threshold(int(state.level)):
@@ -85,7 +85,7 @@ static func _strings(values: Variant) -> bool:
 		seen[value]=true
 	return true
 
-static func valid_state(value: Variant, budget_gain: int=COST_GAIN) -> bool:
+static func valid_state(value: Variant, budget_gain: int=COST_GAIN, endless: bool=false) -> bool:
 	if not value is Dictionary: return false
 	for key in STATE_KEYS:
 		if not value.has(key): return false
@@ -113,7 +113,10 @@ static func valid_state(value: Variant, budget_gain: int=COST_GAIN) -> bool:
 		if receipt.has("character_progress") and not CharacterProgression.valid_awards(receipt.character_progress,xp_for(str(receipt.kind))): return false
 		if not (receipt.get("elapsed") is int or receipt.get("elapsed") is float) or not is_finite(float(receipt.elapsed)) or float(receipt.elapsed)<0: return false
 		if int(receipt.gold_delta)!=int(receipt.gold)-int(receipt.gold_spent) or int(receipt.gold_after)-int(receipt.gold_before)!=int(receipt.gold_delta): return false
-		if int(receipt.xp)!=xp_for(str(receipt.kind)) or int(receipt.level_before)!=running_level or int(receipt.xp_before)!=running_xp: return false
+		# Old vortex receipts earned party XP. Keep them readable alongside
+		# the new zero-XP floor receipts, without relaxing ordinary encounters.
+		if int(receipt.xp)!=xp_for(str(receipt.kind)) and not (endless and int(receipt.xp)==0): return false
+		if int(receipt.level_before)!=running_level or int(receipt.xp_before)!=running_xp: return false
 		if int(receipt.threshold_before)!=threshold(running_level): return false
 		total_xp+=int(receipt.xp)
 		running_xp+=int(receipt.xp)
@@ -167,9 +170,9 @@ static func _valid_collectibles(entries: Variant) -> bool:
 		if not (amount is int or amount is float) or not is_finite(float(amount)) or float(amount)<=0.0: return false
 	return true
 
-static func restore(value: Dictionary, budget_gain: int=COST_GAIN) -> Dictionary:
+static func restore(value: Dictionary, budget_gain: int=COST_GAIN, endless: bool=false) -> Dictionary:
 	if value.is_empty(): return fresh()
-	if not valid_state(value,budget_gain): return {}
+	if not valid_state(value,budget_gain,endless): return {}
 	var result={}
 	for key in STATE_KEYS: result[key]=value[key]
 	return result.duplicate(true)

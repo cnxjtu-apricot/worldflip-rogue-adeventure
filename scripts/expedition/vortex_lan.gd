@@ -16,6 +16,7 @@ const Data = preload("res://scripts/expedition/game_data.gd")
 const Equipment = preload("res://scripts/expedition/run_equipment.gd")
 const RoomCode = preload("res://scripts/expedition/vortex_room_code.gd")
 const CAPACITY := 3
+const MIN_PLAYERS := 2
 const CHAIN_MAX := 27
 const CHAIN_MSEC := 3000
 const TIMEOUT := 12000
@@ -48,6 +49,9 @@ var enemies: Dictionary = {}
 var delayed_hits: Dictionary = {}
 var summons: Dictionary = {}
 var chain_end := 0
+# The run keeps a reference to its scoreboard through settlement or disconnection.
+var damage_scores: Dictionary = {}
+var draining: Array = []
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -151,7 +155,7 @@ func set_ready(value: bool) -> void:
 	if state=="lobby": command({"op":"ready","value":value})
 
 func can_start() -> bool:
-	if not is_host() or state!="lobby" or members.size()!=CAPACITY: return false
+	if not is_host() or state!="lobby" or members.size()<MIN_PLAYERS: return false
 	for row in members.values():
 		if not row.ready: return false
 	return true
@@ -160,6 +164,7 @@ func start_run() -> bool:
 	if not can_start(): return false
 	seed_value = int(randi() & 0x7fffffff)
 	state = "battle"
+	begin_scoring()
 	broadcast({"op":"start","seed":seed_value})
 	started.emit(seed_value)
 	return true
@@ -170,9 +175,25 @@ func leave() -> void:
 	elif server!=null and state!="connecting": send(server,{"op":"leave"})
 	reset_connection()
 
+func begin_scoring() -> void:
+	damage_scores = {}
+	for id: int in members:
+		var member: Dictionary = members[id]
+		damage_scores[id] = {"slot":id,"name":member.name,"hero":member.leader,"damage":0.0,"self":id==my_id}
+
+func request_settlement() -> void:
+	if state!="battle": return
+	if is_host(): finish("时空联结已结束")
+	else: send(server,{"op":"settle"})
+
+func score_totals() -> Array:
+	var totals := []
+	for row in damage_scores.values(): totals.append([row.slot,row.damage])
+	return totals
+
 func finish(reason: String) -> void:
 	if state=="idle": return
-	if is_host(): broadcast({"op":"end","reason":reason})
+	if is_host(): broadcast({"op":"end","reason":reason,"totals":score_totals()})
 	reset_connection()
 	closed.emit(reason)
 
@@ -180,10 +201,10 @@ func reset_connection() -> void:
 	discovery.stop_advertising()
 	if channel!=null:
 		channel.flush()
-		# The final application message is followed by ENet's disconnect notice.
+		# Keep servicing reliable final results until peers acknowledge departure.
 		for peer in channel.get_peers():
-			if peer.is_active(): peer.peer_disconnect_now()
-		channel.destroy()
+			if peer.is_active(): peer.peer_disconnect_later()
+		draining.append({"link":channel,"until":Time.get_ticks_msec()+2400})
 	channel = null
 	server = null
 	peers.clear()
@@ -213,10 +234,20 @@ func reset_connection() -> void:
 
 func _exit_tree() -> void:
 	leave()
+	for row in draining: row.link.destroy()
+	draining.clear()
 	discovery.stop()
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
+	for i in range(draining.size()-1,-1,-1):
+		var retired: ENetConnection = draining[i].link
+		for event_index in 64:
+			var event := retired.service()
+			if event[0]==ENetConnection.EVENT_NONE: break
+		if retired.get_peers().is_empty() or now>=int(draining[i].until):
+			retired.destroy()
+			draining.remove_at(i)
 	var offer := {}
 	if is_host() and state in ["lobby","battle"]:
 		offer = {"id":room_id,"code":room_code,"state":state,"name":members[1].name,"count":members.size(),"port":channel.get_local_port(),"ids":contract.get("ids",[])}
@@ -297,7 +328,9 @@ func receive(peer: ENetPacketPeer, msg: Dictionary) -> void:
 			send(peer,{"op":"joined","id":slot})
 			emit_lobby()
 		elif peers.has(peer):
-			if msg.op=="leave":
+			if msg.op=="settle" and state=="battle":
+				finish("队员已结束挑战")
+			elif msg.op=="leave":
 				peer.peer_disconnect_later()
 				on_disconnect(peer)
 			else: handle_command(peers[peer],msg)
@@ -305,6 +338,10 @@ func receive(peer: ENetPacketPeer, msg: Dictionary) -> void:
 	if peer!=server: return
 	match str(msg.op):
 		"end":
+			if state=="battle" and msg.get("totals") is Array:
+				for row in msg.totals:
+					if row is Array and row.size()==2 and valid_slot(row[0]) and damage_scores.has(int(row[0])) and numeric(row[1]) and row[1]>=0:
+						damage_scores[int(row[0])].damage=float(row[1])
 			finish(str(msg.get("reason","车队已解散")).left(96))
 		"joined":
 			if state=="connecting" and valid_slot(msg.get("id")) and int(msg.id)>=2:
@@ -325,9 +362,10 @@ func receive(peer: ENetPacketPeer, msg: Dictionary) -> void:
 			state = "lobby"
 			lobby_changed.emit()
 		"start":
-			if state=="lobby" and members.size()==CAPACITY and msg.get("seed") is float:
+			if state=="lobby" and members.size()>=MIN_PLAYERS and msg.get("seed") is float:
 				state = "battle"
 				seed_value = int(msg.seed)
+				begin_scoring()
 				started.emit(seed_value)
 		_:
 			if state=="battle": receive_battle(msg)
@@ -356,7 +394,7 @@ func handle_command(sender_id: int, msg: Dictionary) -> void:
 	if msg.op=="arrive":
 		if floor_number!=released_floor+1: return
 		arrivals[sender_id] = true
-		if arrivals.size()==CAPACITY:
+		if arrivals.size()==members.size():
 			broadcast({"op":"floor","floor":floor_number})
 			open_floor(floor_number)
 		return
@@ -368,12 +406,13 @@ func handle_command(sender_id: int, msg: Dictionary) -> void:
 		"hit":
 			if not valid_key(msg.get("key")) or not positive(msg.get("amount")): return
 			var id: String = msg.key
+			var credited: bool = msg.get("credited",true)==true
 			if not enemies.has([floor_number,id]):
 				# Another screen can finish spawning a wave a few frames earlier.
 				if delayed_hits.size()>=256 and not delayed_hits.has(id): return
 				if not delayed_hits.has(id): delayed_hits[id] = []
-				if delayed_hits[id].size()<128: delayed_hits[id].append([sender_id,seq,msg.amount])
-			else: apply_hit(id,msg.amount,sender_id,seq)
+				if delayed_hits[id].size()<128: delayed_hits[id].append([sender_id,seq,msg.amount,credited])
+			else: apply_hit(id,msg.amount,sender_id,seq,credited)
 		"cast":
 			if not members[sender_id].party.has(msg.get("hero")): return
 			var now := Time.get_ticks_msec()
@@ -413,11 +452,11 @@ static func positive(value: Variant) -> bool:
 static func valid_key(value: Variant) -> bool:
 	return value is String and not value.is_empty() and value.length()<=128
 
-func submit_damage(floor_number: int, key: String, amount: float) -> int:
+func submit_damage(floor_number: int, key: String, amount: float, credited := true) -> int:
 	if state!="battle" or released_floor!=floor_number or floor_number<1 or not valid_key(key) or not positive(amount): return 0
 	sequence += 1
 	var hit_sequence := sequence
-	command({"op":"hit","floor":floor_number,"key":key,"amount":amount,"seq":hit_sequence})
+	command({"op":"hit","floor":floor_number,"key":key,"amount":amount,"credited":credited,"seq":hit_sequence})
 	return hit_sequence
 
 func submit_cast(floor_number: int, hero: String) -> void:
@@ -443,11 +482,13 @@ func register_enemy(floor_number: int, key: String, hp: float) -> void:
 	if floor_number==released_floor:
 		var hits: Array = delayed_hits.get(key,[])
 		delayed_hits.erase(key)
-		for hit in hits: apply_hit(key,hit[2],hit[0],hit[1])
+		for hit in hits: apply_hit(key,hit[2],hit[0],hit[1],hit[3])
 
-func apply_hit(key: String, amount: float, sender_id: int, seq: int) -> void:
+func apply_hit(key: String, amount: float, sender_id: int, seq: int, credited := true) -> void:
 	var enemy: Dictionary = enemies.get([released_floor,key],{})
 	if enemy.is_empty() or enemy.hp<=0: return
+	if credited and damage_scores.has(sender_id):
+		damage_scores[sender_id].damage += minf(enemy.hp,amount)
 	write_hp(released_floor,key,maxf(0,enemy.hp-amount),enemy.maximum,sender_id,seq)
 
 func heal_enemy(floor_number: int, key: String, amount: float) -> void:
@@ -463,7 +504,7 @@ func grow_enemy(floor_number: int, key: String, new_max: float) -> void:
 		write_hp(floor_number,key,new_max*(row.hp/row.maximum),new_max,0,0)
 
 func write_hp(floor_number: int, key: String, hp: float, maximum: float, sender_id: int, seq: int) -> void:
-	if is_host(): broadcast({"op":"hp","floor":floor_number,"key":key,"hp":hp,"maximum":maximum,"sender":sender_id,"seq":seq})
+	if is_host(): broadcast({"op":"hp","floor":floor_number,"key":key,"hp":hp,"maximum":maximum,"sender":sender_id,"seq":seq,"total":damage_scores.get(sender_id,{}).get("damage",0.0)})
 	enemies[[floor_number,key]] = {"floor":floor_number,"hp":hp,"maximum":maximum,"sender":sender_id,"sequence":seq}
 	enemy_health.emit(floor_number,key,hp,maximum)
 
@@ -494,6 +535,8 @@ func receive_battle(msg: Dictionary) -> void:
 			chain_changed.emit(chain,sender,msg.hero,int(msg.seq))
 		"hp":
 			if valid_key(msg.get("key")) and positive(msg.get("maximum")) and numeric(msg.get("hp")) and msg.hp>=0 and msg.hp<=msg.maximum and numeric(msg.get("sender")) and numeric(msg.get("seq")):
+				if damage_scores.has(int(msg.sender)) and numeric(msg.get("total")) and msg.total>=0:
+					damage_scores[int(msg.sender)].damage=float(msg.total)
 				write_hp(stage,msg.key,msg.hp,msg.maximum,int(msg.sender),int(msg.seq))
 		"summon":
 			if valid_key(msg.get("key")) and valid_key(msg.get("enemy")) and valid_key(msg.get("owner")) and numeric(msg.get("x")) and numeric(msg.get("y")):

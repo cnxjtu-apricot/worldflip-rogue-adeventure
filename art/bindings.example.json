@@ -7,7 +7,10 @@
     "menu/return_arrow": "res://art/local/back.png",
     "equipment/band": "res://art/local/ring.png"
   },
-  "animations": {"ember": "res://art/local/ember.tres"},
+  "animations": {
+    "ember": "res://art/local/ember.tres",
+    "pointer_tap": "res://art/local/pointer-tap.tres"
+  },
   "audio": {"flipper": "res://art/local/flipper.ogg"},
   "fonts": {"ui": "res://art/local/ui.ttf"}
 }

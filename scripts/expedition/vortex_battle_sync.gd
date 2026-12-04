@@ -108,7 +108,7 @@ func heal(enemy: Node2D, amount: float) -> void:
 
 func submit_hit(enemy: Node2D, amount: float, category: String, source: Dictionary, shares: Dictionary, impact: Dictionary, weak: bool) -> void:
 	var key := str(enemy.get_meta("vortex_key",""))
-	var seq: int = service.submit_damage(current_floor,key,amount)
+	var seq: int = service.submit_damage(current_floor,key,amount,category!="environment")
 	if seq > 0:
 		# Combat effects may contain entire live multiball/particle arrays.
 		# Keep only the attribution and rendering fields used by a later receipt.
@@ -146,6 +146,7 @@ func _apply_health(number: int, key: String, record: Dictionary) -> void:
 	var num_at: Vector2 = target.position-Vector2(0,target.radius+8)
 	if not local_hit.is_empty():
 		arena.run.probe.hit(local_hit.amount,actual,local_hit.category,local_hit.source,local_hit.shares)
+		arena.run.buff_runtime.custom.absorb_confirmed_hit(actual,local_hit.category,local_hit.source,local_hit.shares)
 	if remaining > 0.0:
 		target.hp = remaining
 		if actual > 0.0 and is_equal_approx(maximum,previous_max):

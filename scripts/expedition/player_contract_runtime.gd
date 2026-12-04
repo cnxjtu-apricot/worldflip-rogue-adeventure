@@ -139,6 +139,7 @@ func _tick_status(arena: Node2D, delta: float) -> void:
 			_poison_in += 1.0
 			for hero: String in _hex_targets:
 				if not arena.run.alive(hero): continue
+				if arena.run.buff_runtime.custom.pact_seconds(hero) > 0.0: continue
 				var member: Dictionary = arena.run.members[hero]
 				var damage := minf(float(member.hp) * 0.01, maxf(0.0, float(member.hp)-1.0))
 				member.hp -= damage

@@ -5,7 +5,7 @@ signal lookup_finished(id: String, reason: String)
 const Contract = preload("res://scripts/expedition/adventure_contract.gd")
 const GuildName = preload("res://scripts/expedition/guild_name.gd")
 const RoomCode = preload("res://scripts/expedition/vortex_room_code.gd")
-const PROTOCOL := 3
+const PROTOCOL := 4
 const PORT := 42870
 const PORT_COUNT := 4
 const PROBE := "WorldFlip/Vortex/%d?" % PROTOCOL

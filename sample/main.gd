@@ -10,6 +10,7 @@ const Equipment = preload("res://scripts/expedition/run_equipment.gd")
 const Items = preload("res://scripts/expedition/collectible_buff_data.gd")
 const P = preload("res://scripts/portrait/portrait_ui.gd")
 const Native = preload("res://scripts/portrait/native_menu_art.gd")
+const Art = preload("res://art/provider.gd")
 
 var lan := Transport.new()
 var account := Profile.new()
@@ -24,6 +25,11 @@ var pending_gear := {}
 var training := false
 
 func _ready() -> void:
+	var pointer_art := Art.resolve("animations","pointer_tap") as SpriteFrames
+	if pointer_art != null:
+		var pointer := preload("res://scripts/portrait/pointer_feedback.gd").new()
+		pointer.frames = pointer_art
+		add_child(pointer)
 	add_child(lan)
 	lan.lobby_changed.connect(_room_changed)
 	lan.rooms_changed.connect(_list_rooms)
