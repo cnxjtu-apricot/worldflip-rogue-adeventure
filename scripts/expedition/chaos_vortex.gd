@@ -9,6 +9,15 @@ const FLOOR_ORDER = ["normal", "normal", "normal", "elite", "normal", "normal", 
 const GROWTH_FACTOR = 1.2
 const FLOOR_BONUS = 10.0
 const STAT_LIMIT = 1.0e290
+# Multipliers relative to floor 10. Interpolate in log space so each tier
+# has a steady per-floor growth rate and joins the next tier without a jump.
+const HEALTH_TIERS := [
+	Vector2(10, 1.0),
+	Vector2(50, 64.0),
+	Vector2(100, 2300.0),
+	Vector2(200, 60000.0),
+]
+const LATE_HEALTH_GROWTH := 1.015
 
 
 static func unlocked(progress: Dictionary) -> bool:
@@ -35,17 +44,32 @@ static func rank_multiplier(rank: String) -> float:
 
 
 static func difficulty_for(floor_number: int) -> Dictionary:
-	var completed := maxi(1, floor_number) - 1
-	var growth := minf(pow(GROWTH_FACTOR, completed), STAT_LIMIT)
+	var number := maxi(1, floor_number)
+	var completed := mini(number, int(HEALTH_TIERS[0].x)) - 1
+	var growth := pow(GROWTH_FACTOR, completed)
 	var increment := GROWTH_FACTOR - 1.0
 	# Sum 10 * k * 1.2^(completed-k) for each cleared floor k.
 	var bonus := FLOOR_BONUS * (GROWTH_FACTOR * (growth - 1.0) / increment - completed) / increment
+	var late_scale := health_tier_multiplier(number)
 	return {
-		"vortex_floor": completed + 1,
-		"growth_scale": growth,
-		"growth_bonus": bonus,
-		"rank_multiplier": rank_multiplier(rank_for(floor_number)),
+		"vortex_floor": number,
+		"growth_scale": growth * late_scale,
+		"growth_bonus": bonus * late_scale,
+		"rank_multiplier": rank_multiplier(rank_for(number)),
 	}
+
+
+static func health_tier_multiplier(floor_number: int) -> float:
+	var previous: Vector2 = HEALTH_TIERS[0]
+	if floor_number <= previous.x: return previous.y
+	for index in range(1, HEALTH_TIERS.size()):
+		var next: Vector2 = HEALTH_TIERS[index]
+		if floor_number <= next.x:
+			var progress := inverse_lerp(previous.x, next.x, float(floor_number))
+			return exp(lerpf(log(previous.y), log(next.y), progress))
+		previous = next
+	var exponent := log(previous.y) + (float(floor_number) - previous.x) * log(LATE_HEALTH_GROWTH)
+	return exp(minf(exponent, log(STAT_LIMIT)))
 
 
 static func scale_stat(base: float, difficulty: Dictionary, enemy_rank: String = "") -> float:

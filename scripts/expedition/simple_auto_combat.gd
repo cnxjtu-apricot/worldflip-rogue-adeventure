@@ -37,11 +37,15 @@ func sample(ball: CharacterBody2D, board: Node2D, delta: float, auxiliary_balls:
 			contact = true
 			trigger = trigger or (auxiliary.velocity.y >= -30.0 and auxiliary.launch_cd <= 0.0)
 		if pressed[side]:
-			# Complete the actual upstroke before releasing the flipper.
 			held_seconds[side] += delta
-			if absf(board.angles[side]) >= board.RAISE_ANGLE-0.0001 and held_seconds[side] >= board.RAISE_SECONDS:
+			var raised: bool = absf(board.angles[side]) >= board.RAISE_ANGLE - 0.0001
+			if not raised and not board.rising[side]:
+				# A press that was declined must release before another edge can fire.
 				pressed[side] = false
-		elif not contact_latched[side] and trigger:
+				contact_latched[side] = false
+			elif raised and held_seconds[side] >= board.RAISE_SECONDS:
+				pressed[side] = false
+		elif not contact_latched[side] and trigger and board.can_start_stroke(side):
 			contact_latched[side] = true
 			pressed[side] = true
 			held_seconds[side] = 0.0

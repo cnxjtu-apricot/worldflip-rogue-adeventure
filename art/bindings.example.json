@@ -5,7 +5,8 @@
     "res://assets/common/scenes/paddle.png": "res://art/local/flipper.png",
     "hud/chain_hex": "res://art/local/portrait-mask.png",
     "menu/return_arrow": "res://art/local/back.png",
-    "equipment/band": "res://art/local/ring.png"
+    "equipment/band": "res://art/local/ring.png",
+    "feedback/tap_ring_quarter": "res://art/local/tap-ring-quarter.png"
   },
   "animations": {
     "ember": "res://art/local/ember.tres",

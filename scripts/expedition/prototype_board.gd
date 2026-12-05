@@ -81,7 +81,7 @@ func advance(delta: float, left: bool, right: bool) -> void:
 		var held = left if side == 0 else right
 		stroke_cooldowns[side] = maxf(0.0,stroke_cooldowns[side]-delta)
 		# A held button never creates another stroke. Only a new press can fire.
-		if held and not held_last[side] and not rising[side] and stroke_cooldowns[side]<=0.0 and absf(angles[side]) < RAISE_ANGLE-.0001:
+		if held and can_start_stroke(side):
 			rising[side] = true
 			stroke_cooldowns[side] = stroke_delay
 			swing_left[side] = 1.0
@@ -99,6 +99,10 @@ func advance(delta: float, left: bool, right: bool) -> void:
 			angles[side] = move_toward(angles[side],0.0,delta*LOWER_SPEED)
 		sprites[side].get_parent().rotation = angles[side]
 	update_charge_display()
+
+func can_start_stroke(side: int) -> bool:
+	return not held_last[side] and not rising[side] and stroke_cooldowns[side] <= 0.0 \
+		and absf(angles[side]) < RAISE_ANGLE - 0.0001
 
 func update_charge_display() -> void:
 	var charge: Dictionary=arena.pf_charge()

@@ -38,7 +38,7 @@
 | [属性查询](../scripts/expedition/combat_elements.gd) | `hero_element()` 从角色目录取属性，供装备条件匹配。 |
 | [装备规则](../scripts/expedition/run_equipment.gd) | `fits()` 检查属性，`draft_for()` 创建六槽草案，`owners()` 查当前持有者，`valid()` 逐槽检查所有权、重复装备和适配性。装备在同队角色间转移时，页面先清空它原来的槽。 |
 | [技能瞄准](../scripts/expedition/skill_aim.gd) | `nearest_enemy()` 从合法的存活单位中选择最近目标。`direction()` 将固定方向、移动方向或目标位置转换成施放方向。预览与命中可以共用这一朝向。 |
-| [点击反馈](../scripts/portrait/pointer_feedback.gd) | 在按下鼠标左键或触屏时播放 `tap` 动画。示例读取 `animations.pointer_tap` 对应的 `SpriteFrames`。把自备的透明动画绑定到该键即可启用。 |
+| [点击反馈](../scripts/portrait/pointer_feedback.gd) | 在按下鼠标左键或触屏时播放 `tap` 动画。将自备的 `SpriteFrames` 绑定到 `animations.pointer_tap`。可在 `textures` 下添加 `feedback/tap_ring_quarter`，接入一张以右下角为圆心的透明正方形光环纹理。 |
 | [队伍费用与人数](../scripts/expedition/party_rules.gd) | 定义起始预算、人数和每页三格的规则。`growth_witness()` 从已拥有角色中寻找一支需要新增预算或人数才能组成的队伍，可用于向玩家解释一次升级的价值。 |
 | [美术绑定样例](../art/bindings.example.json) | 给出纹理、动画、音频和字体的键值写法。复制为 `art/bindings.json` 后，给实际接入的资源填写路径。 |
 | [资源提供器](../art/provider.gd) | `resolve()` 首次调用时读绑定，只从 `res://art/local/` 加载。各调用方分别使用 `texture()`、`animation()`、`sound()`、`ui_font()`。缺纹理时按键生成色片或透明装饰，缺动画时生成单帧动作，缺音频时返回空。 |

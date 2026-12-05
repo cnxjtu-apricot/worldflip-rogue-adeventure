@@ -568,8 +568,7 @@ func paddle_preview() -> Dictionary:
 	if position.y<pivot.y-87.0 or position.y>pivot.y+22.0: return {}
 	var strokes := [false,false]
 	for side in 2:
-		strokes[side]=board.can_launch(side) if board.rising[side] else (not board.held_last[side]
-			and board.stroke_cooldowns[side]<=0.0 and absf(board.angles[side])<board.RAISE_ANGLE-0.0001)
+		strokes[side]=board.can_launch(side) if board.rising[side] else board.can_start_stroke(side)
 	if not strokes.has(true): return {}
 	var ball_position := position
 	var incoming := velocity

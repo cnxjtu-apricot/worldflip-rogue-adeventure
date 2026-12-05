@@ -29,6 +29,7 @@ func _ready() -> void:
 	if pointer_art != null:
 		var pointer := preload("res://scripts/portrait/pointer_feedback.gd").new()
 		pointer.frames = pointer_art
+		pointer.ring_quarter = Art.resolve("textures", "feedback/tap_ring_quarter") as Texture2D
 		add_child(pointer)
 	add_child(lan)
 	lan.lobby_changed.connect(_room_changed)
