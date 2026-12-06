@@ -104,3 +104,7 @@ godot --headless --path . --script res://tests/lan_smoke.gd
 
 - [成长与掉落回归](../tests/progression_loot.gd)检验个人升级、重复结算不重复发经验、升级选择、三个遭遇类型的开箱数据，以及同种子漩涡预览和解锁条件。改掉落行为时可固定随机种子并增加要检查的结果。
 - [三端联机回归](../tests/lan_smoke.gd)在本机建立三个实际网络端点，从空邀请列表按编号加入，依次验证六槽装备同步、三人准备、进同一层、共享扣血与连锁，最后检查换装的保存和取消。修改协议后运行这项测试，再用真实设备验证同一 Wi-Fi 下的发现与加入。
+
+### 招募兑换计数
+
+[recruit_exchange_counter.gd](../scripts/expedition/recruit_exchange_counter.gd) 为四个卡池分别储存抽数。用 `from_legacy()` 迁移集中记录，用 `credit()` 记入已付款的抽数，由 `redeem()` 在余额达到 500 时扣除对应卡池的进度。角色名单、抽取结果和发奖由调用方提供。

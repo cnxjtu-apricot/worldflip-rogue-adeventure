@@ -6,6 +6,11 @@ const WorldRoute = preload("res://scripts/expedition/world_route.gd")
 const ID = "chaos_vortex"
 const UNLOCK_COUNT = 3
 const FLOOR_ORDER = ["normal", "normal", "normal", "elite", "normal", "normal", "boss"]
+const SHOP_INTERVAL := 14
+const SHOP_STOCK_SIZE := 9
+const SHOP_PURCHASE_LIMIT := 3
+const BOSS_RAMP_INTERVAL := 30.0
+const BOSS_ATTACK_CAP := 0.8
 const GROWTH_FACTOR = 1.2
 const FLOOR_BONUS = 10.0
 const STAT_LIMIT = 1.0e290
@@ -34,6 +39,19 @@ static func advance(state: Dictionary) -> Dictionary:
 
 static func rank_for(floor_number: int) -> String:
 	return FLOOR_ORDER[posmod(maxi(1, floor_number) - 1, FLOOR_ORDER.size())]
+
+
+static func shop_due(floor_number: int) -> bool:
+	return floor_number>0 and floor_number%SHOP_INTERVAL==0
+
+
+static func shop_price_multiplier(floor_number: int) -> int:
+	@warning_ignore("integer_division")
+	return (floor_number+9)/10
+
+
+static func boss_attack(base: float, battle_seconds: float, limit: float) -> float:
+	return minf(limit,base*pow(2.0,minf(960.0,floorf((battle_seconds+0.000001)/BOSS_RAMP_INTERVAL))))
 
 
 static func rank_multiplier(rank: String) -> float:

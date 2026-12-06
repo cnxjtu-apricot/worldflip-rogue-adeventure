@@ -7,6 +7,7 @@ signal closed(reason: String)
 signal enemy_health(floor_number: int, key: String, hp: float, maximum: float)
 signal chain_changed(count: int, sender_id: int, hero: String, cast_sequence: int)
 signal floor_released(floor_number: int)
+signal boss_barrage(floor_number: int, volley: int, impact: bool)
 signal summon_spawned(floor_number: int, key: String, enemy_id: String, owner_key: String, pos: Vector2)
 
 const Discovery = preload("res://scripts/expedition/vortex_lan_discovery.gd")
@@ -424,6 +425,11 @@ func handle_command(sender_id: int, msg: Dictionary) -> void:
 func arrive_floor(floor_number: int) -> void:
 	if state=="battle": command({"op":"arrive","floor":floor_number})
 
+func announce_boss_barrage(floor_number: int, volley: int, impact: bool) -> void:
+	if not is_host() or state!="battle" or floor_number!=released_floor: return
+	broadcast({"op":"boss_barrage","floor":floor_number,"volley":volley,"impact":impact})
+	boss_barrage.emit(floor_number,volley,impact)
+
 func open_floor(floor_number: int) -> void:
 	if floor_number!=released_floor+1: return
 	released_floor = floor_number
@@ -526,6 +532,9 @@ func receive_battle(msg: Dictionary) -> void:
 	var stage := int(msg.floor)
 	match str(msg.op):
 		"floor": open_floor(stage)
+		"boss_barrage":
+			if stage==released_floor and numeric(msg.get("volley")) and msg.volley>=1 and msg.volley==floorf(msg.volley) and msg.get("impact") is bool:
+				boss_barrage.emit(stage,int(msg.volley),msg.impact)
 		"chain":
 			if stage!=released_floor or not numeric(msg.get("value")) or msg.value!=floorf(msg.value) or msg.value<0 or msg.value>CHAIN_MAX: return
 			if not numeric(msg.get("sender")) or not numeric(msg.get("seq")) or not msg.get("hero") is String: return

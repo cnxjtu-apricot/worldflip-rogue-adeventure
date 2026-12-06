@@ -4,12 +4,12 @@
 
 ## 下载与游玩
 
-打开本仓库的 **Releases**，选择版本并展开 **Assets**。下表列出 v1.0.2 的文件名。完整客户端以对应版本页面实际提供的附件为准。开发者可下载 GitHub 自动列出的 `Source code`。[查看发行版本](../../releases)
+打开本仓库的 **Releases**，选择版本并展开 **Assets**。下表列出 v1.0.3 的文件名。完整客户端以对应版本页面实际提供的附件为准。开发者可下载 GitHub 自动列出的 `Source code`。[查看发行版本](../../releases)
 
 | 设备 | 下载与启动 |
 | --- | --- |
-| Windows x64 | 下载并运行 `WorldFlip-v1.0.2-Windows-x64.exe`。 |
-| Android | 在手机上打开 `WorldFlip-v1.0.2-Android.apk`，按系统提示安装。 |
+| Windows x64 | 下载并运行 `WorldFlip-v1.0.3-Windows-x64.exe`。 |
+| Android | 在手机上打开 `WorldFlip-v1.0.3-Android.apk`，按系统提示安装。 |
 
 联机时，两台或三台设备使用同一版本，连接同一局域网。房主在混沌漩涡整备时开启「时空联结」，队友点击主城铃铛接受邀请，也可以输入等待室底部的房间号。准备前仍可点自己的角色头像调整装备。所有人准备完毕后，由房主出发。各版玩法的变化见[更新日志](CHANGELOG.md)。
 

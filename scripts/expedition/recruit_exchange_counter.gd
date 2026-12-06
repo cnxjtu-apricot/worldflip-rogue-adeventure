@@ -1,0 +1,20 @@
+extends RefCounted
+## Each paid draw contributes to the balance of the selected banner.
+const COST := 500
+const KEYS := ["1","2","3","4"]
+
+static func from_legacy(serial: int = 0, starter_draws: int = 0, spent: int = 0) -> Dictionary:
+	return {"1":maxi(0,serial-starter_draws-spent),"2":0,"3":0,"4":0}
+
+static func progress(balances: Dictionary, year: int) -> int:
+	return int(balances.get(str(year),0))
+
+static func credit(balances: Dictionary, year: int, paid_draws: int) -> void:
+	var key := str(year)
+	if key in KEYS and paid_draws > 0: balances[key] = progress(balances,year)+paid_draws
+
+static func redeem(balances: Dictionary, year: int) -> bool:
+	var current := progress(balances,year)
+	if current < COST or not str(year) in KEYS: return false
+	balances[str(year)] = current-COST
+	return true

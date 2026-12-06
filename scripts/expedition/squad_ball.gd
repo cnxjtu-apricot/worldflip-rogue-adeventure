@@ -24,12 +24,15 @@ var size_multiplier := 1.0
 var gravity = 640.0
 var launch_cd = 0.0
 var launch_speed := 0.0
+var last_launch_side := -1
+var opposite_paddle_grace := 0.0
 var trail: Array[Vector2] = []
 const MEMBER_SPACING = 38.0
 var actors: Array[AnimatedSprite2D] = []
 var actor_layer := Node2D.new()
 var motion_visual := MotionVisual.new()
 var actor_ids: Array = []
+var native_pose_actors: Dictionary = {}
 var skill_animations: Dictionary = {}
 var skill_hidden: Dictionary = {}
 var skill_holds: Dictionary = {}
@@ -97,6 +100,7 @@ func set_party(party: Array, leader: String, preserve_order: bool = false) -> vo
 		else: previous.erase(id)
 		sprite.scale = Vector2.ONE*(2.7 if id == leader else 2.2)*size_multiplier
 		actors.append(sprite)
+		sprite.visible=not skill_hidden.has(id) and not native_pose_actors.has(id)
 		if freeze_time > 0.0 and not skill_holds.has(id) and not skill_holds.has("fist:"+id): sprite.pause()
 	for sprite in previous.values(): sprite.queue_free()
 	for id in skill_hidden.keys():
@@ -140,6 +144,13 @@ func hide_for_skill(id: String, duration: float) -> void:
 	var index = actor_ids.find(id)
 	if index >= 0: actors[index].visible = false
 
+func set_native_pose_actors(hidden: Dictionary) -> void:
+	if hidden==native_pose_actors: return
+	native_pose_actors=hidden
+	for i in actor_ids.size():
+		var id: String=actor_ids[i]
+		actors[i].visible=not skill_hidden.has(id) and not native_pose_actors.has(id)
+
 func reset_at_gate() -> void:
 	position = Vector2(280, 450)
 	clear_motion_state()
@@ -162,6 +173,8 @@ func recover_from_fall() -> void:
 
 func clear_motion_state() -> void:
 	motion_visual.reset()
+	last_launch_side = -1
+	opposite_paddle_grace = 0.0
 	recovery_time = 0.0
 	stalled_wall_time = 0.0
 	wall_stall_enemy = null
@@ -179,11 +192,12 @@ func clear_motion_state() -> void:
 	trail.clear()
 	for actor in actors: actor.position = Vector2.ZERO
 
-func hold_for_skill(duration: float, owner: String = "dimension_witch", hold_key: String = "") -> void:
+func hold_for_skill(duration: float, owner: String = "dimension_witch", hold_key: String = "", discard_velocity: bool = false) -> void:
 	if freeze_time <= 0.0:
 		frozen_velocity = velocity
 		skill_holds.clear()
 	var key := owner if hold_key.is_empty() else hold_key
+	if discard_velocity: frozen_velocity = Vector2.ZERO
 	skill_holds[key] = maxf(float(skill_holds.get(key, 0.0)), duration)
 	freeze_time = maxf(freeze_time, duration)
 	velocity = Vector2.ZERO
@@ -267,8 +281,9 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 		if skill_hidden[id] <= 0.000001:
 			skill_hidden.erase(id)
 			var index = actor_ids.find(id)
-			if index >= 0: actors[index].visible = true
+			if index >= 0: actors[index].visible = not native_pose_actors.has(id)
 	launch_cd = maxf(0.0, launch_cd-delta)
+	opposite_paddle_grace = maxf(0.0,opposite_paddle_grace-delta)
 	dash_cd = maxf(0.0, dash_cd-delta)
 	hurt_time = maxf(0.0, hurt_time-delta)
 	for i in actors.size():
@@ -337,7 +352,9 @@ func advance(delta: float, left: bool, right: bool, piercing: bool, auxiliary_pa
 			if on_wall: touched_wall = true
 			if on_wall and absf(normal.x)>0.4 and arena.collectible_combat.enabled() and not recovering:
 				arena.run.buff_runtime.wall_contact("left" if collision.get_normal().x>0 else "right")
-			if arena.terrain!=null and not recovering: arena.terrain.body_collision(collider)
+			if arena.terrain!=null and not recovering and arena.terrain.body_collision(collider):
+				rebound_from_thorn(normal)
+				break
 			if collider.has_method("hit") and not collider.dead:
 				touched_enemy = collider
 				var enemy_id: int = collider.get_instance_id()
@@ -516,10 +533,17 @@ static func surface_velocity(incoming: Vector2, normal: Vector2, restitution: fl
 	# Cap the tangential impulse by the normal impulse. The squad has no spin state.
 	return incoming.slide(normal).move_toward(Vector2.ZERO,(inward+rebound)*friction)+normal*rebound
 
+func rebound_from_thorn(outward: Vector2) -> void:
+	var angle: float = arena.run.rng.randf_range(-PI/2.0,PI/2.0)
+	velocity = outward.rotated(angle)*CATCH_VELOCITY.length()
+	clear_dash_motion()
+
 func resolve_paddles(_left: bool, _right: bool) -> void:
 	# A catcher toss starts below the blades: cross their underside once.
 	if recovery_time > 0.0 and velocity.y < 0.0: return
 	for side in 2:
+		if opposite_paddle_grace > 0.0 and side != last_launch_side and velocity.y < 0.0:
+			continue
 		var hit: Dictionary = arena.board.contact(position,radius,side)
 		if hit.is_empty(): continue
 		if recovery_time > 0.0 and hit.normal.y < -0.1:
@@ -533,6 +557,7 @@ func resolve_paddles(_left: bool, _right: bool) -> void:
 		if launch_cd <= 0.0 and arena.board.can_launch(side) and (incoming or velocity.y > -30):
 			arena.board.consume_stroke(side)
 			launch(side,hit.surface,hit.normal)
+			return
 		elif incoming:
 			if recovery_time <= 0.0 and arena.floating_active():
 				velocity = velocity.bounce(hit.normal)
@@ -544,6 +569,8 @@ func resolve_paddles(_left: bool, _right: bool) -> void:
 			dash_owns_velocity = false
 
 func launch(side: int, contact_point: Vector2=Vector2.INF, contact_normal: Vector2=Vector2.ZERO) -> void:
+	last_launch_side = side
+	opposite_paddle_grace = 0.055
 	launch_cd = 0.28
 	dash_cd = 0.0
 	clear_dash_motion()

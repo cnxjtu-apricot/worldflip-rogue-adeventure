@@ -19,6 +19,7 @@ func attach(field: Node2D, transport: Node) -> void:
 	transport.summon_spawned.connect(_summon_announced)
 	transport.chain_changed.connect(_chain_changed)
 	transport.floor_released.connect(_floor_released)
+	transport.boss_barrage.connect(arena.vortex_boss_pressure.receive)
 	transport.closed.connect(_closed)
 
 func begin_floor(number: int) -> void:
