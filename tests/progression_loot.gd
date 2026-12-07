@@ -53,6 +53,7 @@ func _initialize() -> void:
 	expect(RecruitExchange.redeem(draws, 4, 5, 4), "A matching five-star spends its own banner balance")
 	expect(RecruitExchange.progress(draws,1)==499 and RecruitExchange.progress(draws,4)==0, "Banner balances should remain independent")
 	expect(Vortex.shop_due(14) and Vortex.shop_price_multiplier(14)==2, "Unexpected Vortex supply stop")
+	expect(Vortex.cleared_floors({"floor": 14})==13 and Vortex.cleared_floors({"floor": 14, "cleared": true})==14, "Vortex records count completed floors")
 	expect(is_equal_approx(Vortex.boss_attack(10.0,60.0,35.0),35.0), "The ramp must respect the cap")
 	print("Progression, chest and vortex checks ", "failed" if failed else "passed")
 	quit(1 if failed else 0)

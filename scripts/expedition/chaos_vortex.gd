@@ -37,6 +37,10 @@ static func advance(state: Dictionary) -> Dictionary:
 	return {"seed": int(state.seed), "floor": int(state.floor) + 1}
 
 
+static func cleared_floors(state: Dictionary) -> int:
+	return maxi(0, int(state.get("floor", 1)) - (0 if state.get("cleared", false) else 1))
+
+
 static func rank_for(floor_number: int) -> String:
 	return FLOOR_ORDER[posmod(maxi(1, floor_number) - 1, FLOOR_ORDER.size())]
 
