@@ -107,4 +107,4 @@ godot --headless --path . --script res://tests/lan_smoke.gd
 
 ### 招募兑换计数
 
-[recruit_exchange_counter.gd](../scripts/expedition/recruit_exchange_counter.gd) 为四个卡池分别储存抽数。用 `from_legacy()` 迁移集中记录，用 `credit()` 记入已付款的抽数，由 `redeem()` 在余额达到 500 时扣除对应卡池的进度。角色名单、抽取结果和发奖由调用方提供。
+[recruit_exchange_counter.gd](../scripts/expedition/recruit_exchange_counter.gd) 为四个卡池分别储存抽数。用 `from_legacy()` 迁移集中记录，用 `credit()` 记入已付款的抽数。`starter_candidate()` 筛选共享低星角色与第一年五星角色。`redeem()` 校验角色为本卡池年份的五星，并在余额达到 500 时扣除对应卡池的进度。调用方提供角色名单、星级与登场年份，并负责抽取和发奖。第四年起的角色统一传入年份 `4`。
