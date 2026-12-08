@@ -284,7 +284,7 @@ func build_footer() -> void:
 	Native.patch(footer,"flat_white",Rect2(20,0,680,135))
 	P.picture(footer,RIFT,Rect2(31,7,123,119))
 	P.label(footer,"混沌漩涡",Rect2(172,15,302,57),32,P.INK)
-	P.label(footer,"冒险合约  %d" % int(service.contract.get("score",0)),Rect2(174,73,316,42),21,P.MUTED)
+	P.label(footer,"难度 %d" % service.difficulty,Rect2(174,73,316,42),21,P.MUTED)
 	Native.picture(footer,"party",Rect2(540,41,40,45),P.TEAL)
 	center(footer,"%d / 3" % service.members.size(),Rect2(584,34,105,60),27,P.INK)
 	if service.members.size()<service.MIN_PLAYERS:
