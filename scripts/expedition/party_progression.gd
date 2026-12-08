@@ -20,8 +20,9 @@ static func threshold(level: int) -> int:
 static func required_total(level: int) -> int:
 	return (level-1)*(level+2)*50
 
-static func xp_for(kind: String) -> int:
-	return int(XP_BY_KIND.get(kind,0))
+static func xp_for(kind: String, contract_score: int = 0) -> int:
+	@warning_ignore("integer_division")
+	return int(XP_BY_KIND.get(kind,0)) * (10 + maxi(0,contract_score)) / 10
 
 static func award(state: Dictionary, key: String, kind: String, earned_gold: int, context: Dictionary, gain_party_xp: bool = true) -> Dictionary:
 	if key.is_empty() or not XP_BY_KIND.has(kind) or earned_gold<0: return {}
@@ -32,7 +33,7 @@ static func award(state: Dictionary, key: String, kind: String, earned_gold: int
 	if wallet_before<0 or wallet_after<0 or spent_gold<0 or wallet_after-wallet_before!=earned_gold-spent_gold: return {}
 	var before_level=int(state.level)
 	var before_xp=int(state.xp)
-	var amount=xp_for(kind) if gain_party_xp else 0
+	var amount=xp_for(kind,int(context.get("contract_score",0))) if gain_party_xp else 0
 	state.total_xp=int(state.total_xp)+amount
 	state.xp=int(state.xp)+amount
 	while int(state.xp)>=threshold(int(state.level)):
@@ -52,6 +53,7 @@ static func award(state: Dictionary, key: String, kind: String, earned_gold: int
 	}
 	var collectibles: Array=context.get("collectibles",[])
 	if not collectibles.is_empty(): receipt.collectibles=collectibles.duplicate(true)
+	if amount>xp_for(kind): receipt.contract_xp_bonus=amount-xp_for(kind)
 	state.receipts[key]=receipt
 	state.receipt_order.append(key)
 	state.unseen_receipts.append(key)
@@ -85,7 +87,17 @@ static func _strings(values: Variant) -> bool:
 		seen[value]=true
 	return true
 
-static func valid_state(value: Variant, budget_gain: int=COST_GAIN, endless: bool=false) -> bool:
+static func valid_receipt_xp(receipt: Dictionary, endless: bool, contract_score: int) -> bool:
+	var kind := str(receipt.get("kind",""))
+	if not XP_BY_KIND.has(kind) or not _whole(receipt.get("xp")): return false
+	var base := xp_for(kind)
+	if not receipt.has("contract_xp_bonus"):
+		return int(receipt.xp) == base or (endless and int(receipt.xp) == 0)
+	var total := xp_for(kind,contract_score)
+	return not endless and total > base and _whole(receipt.contract_xp_bonus,1) \
+			and int(receipt.contract_xp_bonus) == total-base and int(receipt.xp) == total
+
+static func valid_state(value: Variant, budget_gain: int=COST_GAIN, endless: bool=false, contract_score: int=0) -> bool:
 	if not value is Dictionary: return false
 	for key in STATE_KEYS:
 		if not value.has(key): return false
@@ -110,12 +122,10 @@ static func valid_state(value: Variant, budget_gain: int=COST_GAIN, endless: boo
 		if not _whole(receipt.get("gold_delta"),-9007199254740991): return false
 		if not receipt.get("world") is String or not receipt.get("node") is String: return false
 		if not _valid_collectibles(receipt.get("collectibles",[])): return false
-		if receipt.has("character_progress") and not CharacterProgression.valid_awards(receipt.character_progress,xp_for(str(receipt.kind))): return false
+		if not valid_receipt_xp(receipt,endless,contract_score): return false
+		if receipt.has("character_progress") and not CharacterProgression.valid_awards(receipt.character_progress,int(receipt.xp)): return false
 		if not (receipt.get("elapsed") is int or receipt.get("elapsed") is float) or not is_finite(float(receipt.elapsed)) or float(receipt.elapsed)<0: return false
 		if int(receipt.gold_delta)!=int(receipt.gold)-int(receipt.gold_spent) or int(receipt.gold_after)-int(receipt.gold_before)!=int(receipt.gold_delta): return false
-		# Old vortex receipts earned party XP. Keep them readable alongside
-		# the new zero-XP floor receipts, without relaxing ordinary encounters.
-		if int(receipt.xp)!=xp_for(str(receipt.kind)) and not (endless and int(receipt.xp)==0): return false
 		if int(receipt.level_before)!=running_level or int(receipt.xp_before)!=running_xp: return false
 		if int(receipt.threshold_before)!=threshold(running_level): return false
 		total_xp+=int(receipt.xp)
@@ -170,9 +180,9 @@ static func _valid_collectibles(entries: Variant) -> bool:
 		if not (amount is int or amount is float) or not is_finite(float(amount)) or float(amount)<=0.0: return false
 	return true
 
-static func restore(value: Dictionary, budget_gain: int=COST_GAIN, endless: bool=false) -> Dictionary:
+static func restore(value: Dictionary, budget_gain: int=COST_GAIN, endless: bool=false, contract_score: int=0) -> Dictionary:
 	if value.is_empty(): return fresh()
-	if not valid_state(value,budget_gain,endless): return {}
+	if not valid_state(value,budget_gain,endless,contract_score): return {}
 	var result={}
 	for key in STATE_KEYS: result[key]=value[key]
 	return result.duplicate(true)

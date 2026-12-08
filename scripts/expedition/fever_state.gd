@@ -21,11 +21,24 @@ func gain(amount: float) -> bool:
 	if remaining > 0.0 or amount <= 0.0: return false
 	points = minf(threshold, points+amount)
 	if points < threshold: return false
-	remaining = 15.0
+	start_phase(15.0)
 	activations += 1
 	down_points = 0.0
 	down_awarded = false
 	return true
+
+func start_phase(seconds: float) -> void:
+	remaining = seconds
+	phase_duration = seconds
+
+func retime(seconds: float) -> void:
+	if remaining <= 0.0 or seconds <= 0.0: return
+	# Keep the current fill. Changing the remaining time adjusts its drain rate.
+	phase_duration *= seconds / remaining
+	remaining = seconds
+
+func extend(seconds: float) -> void:
+	if seconds > 0.0: retime(remaining + seconds)
 
 func advance(delta: float) -> void:
 	if remaining <= 0.0: return
@@ -35,7 +48,7 @@ func advance(delta: float) -> void:
 		threshold *= 1.25
 
 func ratio() -> float:
-	return remaining/phase_duration if remaining > 0.0 else points/threshold
+	return clampf(remaining / phase_duration if remaining > 0.0 else points / threshold, 0.0, 1.0)
 
 func hit_boss(amount: float) -> bool:
 	if remaining <= 0.0 or down_awarded: return false

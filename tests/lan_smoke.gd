@@ -20,11 +20,11 @@ func stop_test(message: String = "") -> void:
 	else: print("Public source: three ready, shared damage and registered casts passed")
 	quit(0 if message.is_empty() else 1)
 
-func loadout(id: int) -> Dictionary:
+func loadout(id: int, difficulty: int = 0) -> Dictionary:
 	var party: Array = Data.HERO_ORDER.duplicate()
 	var gear := Equipment.draft_for(party,{})
 	gear["ember"][0] = "band"
-	return {"name":"Player %d" % id,"party":party,"leader":"ember","contract":{},"equipment":gear}
+	return {"name":"Player %d" % id,"party":party,"leader":"ember","contract":{},"equipment":gear,"difficulty":difficulty}
 
 func run() -> void:
 	for i in 3:
@@ -32,15 +32,18 @@ func run() -> void:
 		root.add_child(peer)
 		peers.append(peer)
 	var host := peers[0]
-	if host.publish(loadout(1)) != OK: stop_test("Could not bind host"); return
+	if host.publish(loadout(1,3)) != OK: stop_test("Could not bind host"); return
 	for i in range(1,3):
 		var client := peers[i]
 		if not client.rooms.is_empty(): stop_test("Fixture already has invitations"); return
 		if client.lookup_room(host.room_code) != OK: stop_test("Room code lookup failed"); return
 		if not await wait_for(func(): return client.discovery.requested_listing.get("id") == host.room_id):
 			stop_test("No response to room code"); return
-		if client.join_room(host.room_id,loadout(i+1)) != OK: stop_test("Join rejected"); return
+		if client.discovery.requested_listing.get("difficulty") != 3: stop_test("Lookup omitted the host difficulty"); return
+		if client.join_room(host.room_id,loadout(i+1)) != ERR_INVALID_PARAMETER: stop_test("Join allowed a mismatched difficulty"); return
+		if client.join_room(host.room_id,loadout(i+1,3)) != OK: stop_test("Join rejected"); return
 		if not await wait_for(func(): return client.state == "lobby"): stop_test("Membership timed out"); return
+		if client.difficulty != 3: stop_test("Joined guest lost the room difficulty"); return
 	var view := Page.new()
 	root.add_child(view)
 	view.setup(host,func(): pass,func(_hero): pass)

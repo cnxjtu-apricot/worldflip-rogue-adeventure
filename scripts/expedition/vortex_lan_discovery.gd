@@ -3,6 +3,7 @@ extends RefCounted
 signal lookup_finished(id: String, reason: String)
 
 const Contract = preload("res://scripts/expedition/adventure_contract.gd")
+const Difficulty = preload("res://scripts/expedition/vortex_difficulty.gd")
 const GuildName = preload("res://scripts/expedition/guild_name.gd")
 const RoomCode = preload("res://scripts/expedition/vortex_room_code.gd")
 const PROTOCOL := 4
@@ -135,7 +136,9 @@ func poll(now: int, seek: bool, offer: Dictionary) -> bool:
 			if rooms.has(id) and address.begins_with("127."): address = rooms[id].host
 			var plan: Variant = contract_from(item.get("ids"))
 			if plan == null: continue
-			var row := {"id":id,"code":item.code,"name":item.name,"host":address,"port":int(item.port),"count":int(item.count),"contract":plan}
+			var mode: Variant = item.get("difficulty",0)
+			if not Difficulty.valid_mode(mode): continue
+			var row := {"id":id,"code":item.code,"name":item.name,"host":address,"port":int(item.port),"count":int(item.count),"contract":plan,"difficulty":int(mode)}
 			if not direct and not rooms.has(id) and rooms.size()>=64: continue
 			if rooms.get(id) != row:
 				rooms[id] = row

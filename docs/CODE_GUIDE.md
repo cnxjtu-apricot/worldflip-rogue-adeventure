@@ -24,7 +24,7 @@
 | [登记界面](../scripts/portrait/guild_registration.gd) | `setup()` 接收存档对象和成功回调。`_refresh()` 更新字数与按钮状态，`_submit()` 在保存成功后返回首页。 |
 | [局域网发现](../scripts/expedition/vortex_lan_discovery.gd) | `advertise()` 公布可加入的房间，`discover()` 和 `poll()` 维护邀请列表。`request_code()` 支持在邀请列表为空时按编号直接查询房主。 |
 | [房间号](../scripts/expedition/vortex_room_code.gd) | `create()` 将局域网 IPv4 地址、发现端口偏移和会话后缀编码成八个字符。`normalize()` 处理空格及易混字符，`endpoint()` 解出定向查询地址。跨设备测试应使用同一局域网。 |
-| [房间与战斗协议](../scripts/expedition/vortex_lan.gd) | `publish()` 建房，`join_room()` 加入。`player_row()` 校验昵称、队伍和装备，三人 `set_ready()` 后房主才可 `start_run()`。所有人到达楼层后开放该层。房主接收 `submit_damage()` 和 `submit_cast()`，广播共享生命与连锁。连锁窗口为 3 秒，上限 27。 |
+| [房间与战斗协议](../scripts/expedition/vortex_lan.gd) | `publish()` 建房，`join_room()` 加入。房主广播合约和难度，成员须提交一致的档位。`player_row()` 校验昵称、队伍和装备。两人或三人全部准备后，房主可以 `start_run()`。房主接收 `submit_damage()` 和 `submit_cast()`，广播共享生命与连锁。连锁窗口为 3 秒，上限 27。 |
 | [等待室页面](../scripts/portrait/vortex_lobby_page.gd) | `setup()` 接收上面的房间服务以及离开、编辑两个回调。`select_seat()` 切换查看对象，`toggle_gear()` 展开装备，`can_edit_selected()` 限定只有未准备的本人可修改队伍。换装的实际写入在页面入口。 |
 
 想验证「换装备后对方看到了什么」，沿着页面入口的 `_edit()` → 房间的 `update_loadout()` → `lobby_changed` 信号 → 等待室的 `refresh()` 追踪。若要验证「三人是否都扣了同一个目标的生命」，从房间的 `submit_damage()` 跟到房主的 `apply_hit()` 和各端收到的 `enemy_health`。
@@ -63,9 +63,10 @@
 | [世界分区](../scripts/expedition/galaxy_route.gd) | `TIERS` 列出示例世界 ID 和分区。随机路线生成器先检查该目录是否包含请求的世界。 |
 | [随机路线](../scripts/expedition/world_node_graph.gd) | `generate(seed, world)` 生成带节点类型、位置和去向的分层路线，`valid_layout()` 校验结果。可试 `generate(42, "meadow")`。当前示例目录收录的是 `meadow`、`quarry` 和 `harbor`，调用时请传世界 ID。 |
 | [世界进度](../scripts/expedition/world_route.gd) | `normalize_progress()` 只保留目录中存在的已通关世界并去重，供混沌漩涡判断解锁数量。 |
-| [混沌漩涡](../scripts/expedition/chaos_vortex.gd) | `floor_at()` 按种子和楼层确定世界、场景、两种不同的场地效果与遭遇类型。`preview()` 返回连续三层，`scale_stat()` 和 `scale_attack()` 分别计算属性和攻击成长。 |
+| [混沌漩涡](../scripts/expedition/chaos_vortex.gd) | `floor_at()` 按种子和楼层确定世界、场景、场地效果及遭遇类型。`preview()` 返回连续三层与对应难度，`scale_stat()` 和 `scale_attack()` 按楼层、档位与敌人类型计算生命和攻击。 |
+| [漩涡难度](../scripts/expedition/vortex_difficulty.gd) | `unlocked()`、`multiplier()` 处理解锁与结算倍率。补给运用 `gold_payout()` 和 `shop_price()`，宝箱用 `roll_chest_items()` 实现种子固定的藏品判定。 |
 | [角色经验](../scripts/expedition/character_progression.gd) | `award()` 按参战角色更新个人累计经验并生成逐人的升级记录。`level_for()` 和 `progress()` 将总经验换成等级、升级进度与属性倍率。 |
-| [局内队伍成长](../scripts/expedition/party_progression.gd) | `fresh()` 初始化本局队伍，`award()` 以遭遇键记录战斗收益。再次处理同场结算会拿到原记录。`consume_growth()` 消费升级选择，`restore()` 用于恢复成长状态。 |
+| [局内队伍成长](../scripts/expedition/party_progression.gd) | `fresh()` 初始化本局队伍，`award()` 以遭遇键记录战斗收益，可从上下文读取合约分数。再次结算会拿到原收据。`consume_growth()` 消费升级选择，`restore()` 校验并恢复成长状态。 |
 | [战利品抽选](../scripts/expedition/reward_rolls.gd) | 给 `draw_battle_chest()` 传候选 ID、PF 类型、遭遇类型、结算键和随机数生成器，取回箱阶、物品和金币。`valid_battle_chest()` 核对该结果是否符合遭遇约束。 |
 | [货币结算](../scripts/expedition/currency_economy.gd) | `expedition_rewards()` 把远征金币与加成换算为玛娜、星导石，`commission_rewards()` 计算委托报酬。函数返回金额供调用方写入存档。 |
 | [藏品快照](../scripts/expedition/collectible_snapshots.gd) | `empty_slots()` 创建三个空槽。`valid_slots()` 检查存档中的槽数、远征 ID、时间及物品 ID，可在实现快照选择或覆盖界面时复用。 |
@@ -86,8 +87,9 @@
 | [风压着色器](../scripts/expedition/wind_pressure.gdshader) | `fragment()` 用 `intensity` 和 `phase` 生成像素化弧线与气流，供高速运动演出控制亮度和时间。 |
 | [弹射方向提示](../scripts/expedition/paddle_guide.gd) | `show_aim(aim, ball_center)` 读取预估出球速度和接触点，绘出方向线与接触标记。传入空预估会隐藏提示。 |
 | [自动战斗输入](../scripts/expedition/simple_auto_combat.gd) | `sample()` 检查队伍球或协力球即将接触哪侧弹板，返回左右按板和队伍冲刺的输入。挥板时间和出球速度仍由弹板、球本身计算。 |
-| [Fever 状态](../scripts/expedition/fever_state.gd) | `gain()` 蓄积并触发 Fever，`advance()` 推进持续时间和下一次门槛，`ratio()` 可驱动显示条。`hit_boss()` 记录本次 Fever 的击倒进度。 |
+| [Fever 状态](../scripts/expedition/fever_state.gd) | `gain()` 蓄积并触发 Fever，`advance()` 推进持续时间和下一次门槛。`retime()` 保留当前显示比例并调整后续消耗速度。`hit_boss()` 记录本次 Fever 的击倒进度。 |
 | [伤害数字累计](../scripts/expedition/damage_number_ledger.gd) | 同一次攻击可共享一个实例。`add()` 按目标和伤害类别累加金额、段数和弱点标志，将结果交给显示层。 |
+| [战斗金额与显示](../scripts/expedition/combat_amount.gd) | `hit()` 和 `add()` 对单击和累计数值应用上限，`valid()` 可验证联机与存档输入，`display()` 支持 K、M、E、KE、ME 及科学计数。 |
 | [合约在战斗中的效果](../scripts/expedition/player_contract_runtime.gd) | `begin_battle()` 从场景读取合约值，开战、掉坑、冲刺、施法等事件按对应规则处理。每帧调用 `advance()` 推进战斗计时，发起技能前用 `skill_block_reason()` 获取锁定原因。 |
 | [联机战场适配](../scripts/expedition/vortex_battle_sync.gd) | `attach(arena, transport)` 订阅网络信号，`register()` 关联同层敌人的稳定键，`submit_hit()` 提交本地计算的伤害。房主回传共享生命后，适配器处理血条、数字和死亡回调；宿主还需要提供生成敌人、末击表现及 HUD 接口。 |
 | [连锁头像队列](../scripts/expedition/vortex_chain_view.gd) | 让战斗 HUD 持有该节点。有效施法时 `push()` 逐人点亮头像，最近三个施法者依次排开。连锁结束时 `finish(history)` 根据累计记录收尾；不足四段会直接清除。默认练习场只在上方显示连锁数。 |

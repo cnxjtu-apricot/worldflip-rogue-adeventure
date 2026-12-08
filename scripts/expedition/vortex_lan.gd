@@ -1,5 +1,6 @@
 extends Node
 ## LAN-only discovery and host-authoritative Vortex room.
+const Amount = preload("res://scripts/expedition/combat_amount.gd")
 signal rooms_changed
 signal lobby_changed
 signal started(seed_value: int)
@@ -32,6 +33,8 @@ var room_id := ""
 var room_code := ""
 var state := "idle"
 var contract: Dictionary = {}
+var difficulty := 0
+const Difficulty = preload("res://scripts/expedition/vortex_difficulty.gd")
 var seed_value := 0
 var chain := 0
 var released_floor := 0
@@ -101,7 +104,8 @@ func publish(loadout: Dictionary) -> Error:
 	if state != "idle": return ERR_ALREADY_IN_USE
 	var row := player_row(loadout)
 	var plan: Variant = loadout.get("contract",{})
-	if row.is_empty() or not Contract.valid_snapshot(plan): return ERR_INVALID_PARAMETER
+	var mode: Variant = loadout.get("difficulty",0)
+	if row.is_empty() or not Contract.valid_snapshot(plan) or not Difficulty.valid_mode(mode): return ERR_INVALID_PARAMETER
 	var link := ENetConnection.new()
 	var error := link.create_host_bound("0.0.0.0",0,6,1)
 	if error != OK: return error
@@ -113,6 +117,7 @@ func publish(loadout: Dictionary) -> Error:
 	room_id = Crypto.new().generate_random_bytes(12).hex_encode()
 	room_code = RoomCode.create(RoomCode.own_address(),discovery.advertiser.get_local_port()-Discovery.PORT,room_id.left(2).hex_to_int())
 	contract = plan.duplicate(true)
+	difficulty = int(mode)
 	my_id = 1
 	row.id = my_id
 	members = {1:row}
@@ -129,6 +134,7 @@ func join_room(id: String, loadout: Dictionary) -> Error:
 	var row := player_row(loadout)
 	var plan: Variant = loadout.get("contract",{})
 	if row.is_empty() or not Contract.valid_snapshot(plan) or plan!=listing.contract: return ERR_INVALID_PARAMETER
+	if loadout.get("difficulty",0)!=listing.get("difficulty",0): return ERR_INVALID_PARAMETER
 	var link := ENetConnection.new()
 	var error := link.create_host(1,1)
 	if error != OK: return error
@@ -141,6 +147,7 @@ func join_room(id: String, loadout: Dictionary) -> Error:
 	room_id = id
 	room_code = listing.code
 	contract = listing.contract.duplicate(true)
+	difficulty = int(listing.get("difficulty",0))
 	local_member = row
 	joined_at = Time.get_ticks_msec()
 	state = "connecting"
@@ -218,6 +225,7 @@ func reset_connection() -> void:
 	summons.clear()
 	local_member.clear()
 	contract = {}
+	difficulty = 0
 	room_id = ""
 	room_code = ""
 	state = "idle"
@@ -251,7 +259,7 @@ func _process(_delta: float) -> void:
 			draining.remove_at(i)
 	var offer := {}
 	if is_host() and state in ["lobby","battle"]:
-		offer = {"id":room_id,"code":room_code,"state":state,"name":members[1].name,"count":members.size(),"port":channel.get_local_port(),"ids":contract.get("ids",[])}
+		offer = {"id":room_id,"code":room_code,"state":state,"name":members[1].name,"count":members.size(),"port":channel.get_local_port(),"ids":contract.get("ids",[]),"difficulty":difficulty}
 	if discovery.poll(now,state=="idle",offer): rooms_changed.emit()
 	if channel==null: return
 	for i in 1024:
@@ -264,7 +272,7 @@ func _process(_delta: float) -> void:
 				if is_host(): last_seen[event[1]] = now
 				else:
 					last_seen[server] = now
-					send(server,{"op":"join","version":PROTOCOL,"member":local_member,"ids":contract.get("ids",[])})
+					send(server,{"op":"join","version":PROTOCOL,"member":local_member,"ids":contract.get("ids",[]),"difficulty":difficulty})
 			ENetConnection.EVENT_DISCONNECT:
 				on_disconnect(event[1])
 			ENetConnection.EVENT_RECEIVE:
@@ -318,7 +326,7 @@ func receive(peer: ENetPacketPeer, msg: Dictionary) -> void:
 	if is_host():
 		if msg.op=="join" and not peers.has(peer):
 			var person := player_row(msg.member) if msg.get("member") is Dictionary else {}
-			if state!="lobby" or members.size()>=CAPACITY or msg.get("version")!=PROTOCOL or person.is_empty() or msg.get("ids")!=contract.get("ids",[]):
+			if state!="lobby" or members.size()>=CAPACITY or msg.get("version")!=PROTOCOL or person.is_empty() or msg.get("ids")!=contract.get("ids",[]) or msg.get("difficulty",0)!=difficulty:
 				send(peer,{"op":"end","reason":"房间已满、已出发或条件已更新"})
 				peer.peer_disconnect_later()
 				return
@@ -493,9 +501,11 @@ func register_enemy(floor_number: int, key: String, hp: float) -> void:
 func apply_hit(key: String, amount: float, sender_id: int, seq: int, credited := true) -> void:
 	var enemy: Dictionary = enemies.get([released_floor,key],{})
 	if enemy.is_empty() or enemy.hp<=0: return
+	amount = Amount.hit(amount)
+	var remaining := maxf(0.0,enemy.hp-amount)
 	if credited and damage_scores.has(sender_id):
-		damage_scores[sender_id].damage += minf(enemy.hp,amount)
-	write_hp(released_floor,key,maxf(0,enemy.hp-amount),enemy.maximum,sender_id,seq)
+		damage_scores[sender_id].damage = Amount.add(damage_scores[sender_id].damage,enemy.hp-remaining)
+	write_hp(released_floor,key,remaining,enemy.maximum,sender_id,seq)
 
 func heal_enemy(floor_number: int, key: String, amount: float) -> void:
 	if not is_host() or not valid_stage(floor_number) or not positive(amount): return
@@ -544,7 +554,7 @@ func receive_battle(msg: Dictionary) -> void:
 			chain_changed.emit(chain,sender,msg.hero,int(msg.seq))
 		"hp":
 			if valid_key(msg.get("key")) and positive(msg.get("maximum")) and numeric(msg.get("hp")) and msg.hp>=0 and msg.hp<=msg.maximum and numeric(msg.get("sender")) and numeric(msg.get("seq")):
-				if damage_scores.has(int(msg.sender)) and numeric(msg.get("total")) and msg.total>=0:
+				if damage_scores.has(int(msg.sender)) and Amount.valid(msg.get("total")):
 					damage_scores[int(msg.sender)].damage=float(msg.total)
 				write_hp(stage,msg.key,msg.hp,msg.maximum,int(msg.sender),int(msg.seq))
 		"summon":
