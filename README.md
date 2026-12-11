@@ -4,12 +4,12 @@
 
 ## 下载与游玩
 
-打开本仓库的 **Releases**，选择版本并展开 **Assets**。下表列出 v1.0.4 的安装包。开发者可下载 GitHub 自动列出的 `Source code`。[查看 v1.0.4](../../releases/tag/v1.0.4)
+打开本仓库的 **Releases**，选择版本并展开 **Assets**。下表列出 v1.0.5 的安装包。开发者可下载 GitHub 自动列出的 `Source code`。[查看 v1.0.5](../../releases/tag/v1.0.5)
 
 | 设备 | 下载与启动 |
 | --- | --- |
-| Windows x64 | 下载并运行 `WorldFlip-v1.0.4-Windows-x64.exe`。 |
-| Android | 在手机上打开 `WorldFlip-v1.0.4-Android.apk`，按系统提示安装。 |
+| Windows x64 | 下载并运行 `WorldFlip-v1.0.5-Windows-x64.exe`。 |
+| Android | 在手机上打开 `WorldFlip-v1.0.5-Android.apk`，按系统提示安装。 |
 
 发行客户端进入混沌漩涡时先选择难度，再点「进入」打开整备。联机时，两台或三台设备使用同一版本，连接同一局域网。房主在整备时开启「时空联结」，队友点击主城铃铛接受邀请，也可以输入等待室底部的房间号。准备前仍可点自己的角色头像调整装备。所有人准备完毕后，由房主出发。[各版更新日志](CHANGELOG.md)
 
