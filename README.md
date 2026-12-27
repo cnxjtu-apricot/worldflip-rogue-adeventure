@@ -11,7 +11,7 @@
 | Windows x64 | 下载并运行 [WorldFlip-v1.0.6-Windows-x64.exe](https://github.com/cnxjtu-apricot/worldflip-rogue-adeventure/releases/download/v1.0.6/WorldFlip-v1.0.6-Windows-x64.exe)。 |
 | Android | 在手机上下载 [WorldFlip-v1.0.6-Android.apk](https://github.com/cnxjtu-apricot/worldflip-rogue-adeventure/releases/download/v1.0.6/WorldFlip-v1.0.6-Android.apk)，按系统提示安装。 |
 
-星见镇右侧的「音乐盒」内置 5 首主界面音乐。点曲目试听，选「设为主界面音乐」即可保存。点击「恢复默认」可切回星见镇原曲。
+星见镇右侧的「音乐盒」内置星见镇原曲、节日变奏与精选长曲。点曲目试听，选「设为主界面音乐」即可保存。点击「恢复默认」可切回星见镇原曲。
 
 发行客户端进入混沌漩涡时先选择难度，再点「进入」打开整备。联机时，两台或三台设备使用同一版本，连接同一局域网。房主在整备时开启「时空联结」，队友点击主城铃铛接受邀请，也可以输入等待室底部的房间号。准备前仍可点自己的角色头像调整装备。所有人准备完毕后，由房主出发。[各版更新日志](CHANGELOG.md)
 
