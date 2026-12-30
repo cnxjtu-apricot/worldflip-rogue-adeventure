@@ -4,12 +4,14 @@
 
 ## 下载与游玩
 
-[v1.0.6 发行说明与下载](https://github.com/cnxjtu-apricot/worldflip-rogue-adeventure/releases/tag/v1.0.6) · [历次更新](CHANGELOG.md)
+[v1.0.6-r1 发行说明与下载](https://github.com/cnxjtu-apricot/worldflip-rogue-adeventure/releases/tag/v1.0.6-r1) · [历次更新](CHANGELOG.md)
 
 | 版本 | 下载与启动 |
 | --- | --- |
-| Windows x64 | 下载并运行 [WorldFlip-v1.0.6-Windows-x64.exe](https://github.com/cnxjtu-apricot/worldflip-rogue-adeventure/releases/download/v1.0.6/WorldFlip-v1.0.6-Windows-x64.exe)。 |
-| Android | 在手机上下载 [WorldFlip-v1.0.6-Android.apk](https://github.com/cnxjtu-apricot/worldflip-rogue-adeventure/releases/download/v1.0.6/WorldFlip-v1.0.6-Android.apk)，按系统提示安装。 |
+| Windows x64 | 下载并运行 [WorldFlip-v1.0.6-r1-Windows-x64.exe](https://github.com/cnxjtu-apricot/worldflip-rogue-adeventure/releases/download/v1.0.6-r1/WorldFlip-v1.0.6-r1-Windows-x64.exe)。 |
+| Android | 在手机上下载 [WorldFlip-v1.0.6-r1-Android.apk](https://github.com/cnxjtu-apricot/worldflip-rogue-adeventure/releases/download/v1.0.6-r1/WorldFlip-v1.0.6-r1-Android.apk)，按系统提示安装。 |
+
+更新后新开的普通远征支持中途保存。在战斗暂停页或地图返航页点「保存并退出」，下次启动时选「继续远征」。如果战斗中断，会从本场入场时重新开始。旧版已中断的远征仍按原规则结算。
 
 星见镇右侧的「音乐盒」内置星见镇原曲、节日变奏与精选长曲。点曲目试听，选「设为主界面音乐」即可保存。点击「恢复默认」可切回星见镇原曲。
 
